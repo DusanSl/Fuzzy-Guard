@@ -872,6 +872,29 @@ button:disabled { cursor: progress; }
     transition: width 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
+/* --- boja kategorije bez inline stilova --------------------------- */
+
+/* CSP dozvoljava samo stilove sa istog porekla, pa boju nosi klasa, a širinu
+   trake engine.js upisuje kroz CSSOM. */
+
+.spektar-grupa--legitiman { --boja: var(--legit); }
+.spektar-grupa--sumnjivo { --boja: var(--sumnjivo); }
+.spektar-grupa--spam { --boja: var(--spam); }
+
+.signal-traka--legitiman,
+.pravilo--legitiman,
+.istorija-red--legitiman { --boja: var(--legit); }
+
+.signal-traka--sumnjivo,
+.pravilo--sumnjivo,
+.istorija-red--sumnjivo { --boja: var(--sumnjivo); }
+
+.signal-traka--spam,
+.pravilo--spam,
+.istorija-red--spam { --boja: var(--spam); }
+
+.pogled-naslov-red--odmaknut { margin-top: 13px; }
+
 /* --- detail tabs ------------------------------------------------ */
 
 .segment-pogled {
@@ -1134,7 +1157,9 @@ button:disabled { cursor: progress; }
     gap: 7px;
     max-height: 268px;
     overflow-y: auto;
-    padding-right: 3px;
+    margin: 0;
+    padding: 0 3px 0 0;
+    list-style: none;
 }
 
 .pravilo {

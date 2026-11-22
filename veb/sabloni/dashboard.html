@@ -1,21 +1,38 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="{{ stranica.jezik }}" data-theme="dark" data-jezik="{{ stranica.jezik }}"
+      data-naslov-en="{{ naslovi_jezika.en }}" data-naslov-sr="{{ naslovi_jezika.sr }}"
+      data-opis-en="{{ opisi_jezika.en }}" data-opis-sr="{{ opisi_jezika.sr }}"
+      data-verzija-prevoda-en="{{ verzija_fajla('prevodi_en.js') }}"
+      data-verzija-prevoda-sr="{{ verzija_fajla('prevodi_sr.js') }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Fuzzy Guard scores an email for spam with a Mamdani fuzzy system and a small neural network. Every result shows the keywords, the inputs and the rules behind it.">
+    <meta name="description" content="{{ stranica.opis }}">
     <meta name="theme-color" content="#060607" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Fuzzy Guard">
-    <meta property="og:title" content="Fuzzy Guard — interpretable spam scoring">
-    <meta property="og:description" content="A Mamdani fuzzy system and a small neural network score an email. The result shows which keywords, inputs and rules produced the score.">
-    <meta property="og:url" content="{{ request.url_root }}">
-    <meta name="twitter:card" content="summary">
-    <link rel="canonical" href="{{ request.url_root }}">
-    <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
-    <title>Fuzzy Guard — interpretable spam scoring</title>
-    <link rel="icon" href="{{ url_for('static', filename='ikona.svg') }}" type="image/svg+xml">
+    <meta property="og:title" content="{{ stranica.naslov }}">
+    <meta property="og:description" content="{{ stranica.opis }}">
+    <meta property="og:url" content="{{ kanonski }}">
+    <meta property="og:image" content="{{ og_slika }}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="{{ stranica.naslov }}">
+    <meta property="og:locale" content="{{ stranica.og_locale }}">
+    <meta property="og:locale:alternate" content="{{ 'sr_RS' if stranica.jezik == 'en' else 'en_US' }}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ stranica.naslov }}">
+    <meta name="twitter:description" content="{{ stranica.opis }}">
+    <meta name="twitter:image" content="{{ og_slika }}">
+    <link rel="canonical" href="{{ kanonski }}">
+    <link rel="alternate" hreflang="en" href="{{ alternative.en }}">
+    <link rel="alternate" hreflang="sr" href="{{ alternative.sr }}">
+    <link rel="alternate" hreflang="x-default" href="{{ alternative.en }}">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}?v={{ verzija_fajla('manifest.webmanifest') }}">
+    <title>{{ stranica.naslov }}</title>
+    <link rel="icon" href="{{ url_for('static', filename='ikona.svg') }}?v={{ verzija_fajla('ikona.svg') }}" type="image/svg+xml">
+    <script type="application/ld+json">{{ strukturirani_podaci|tojson }}</script>
     <script src="{{ url_for('static', filename='inicijalizacija.js') }}?v={{ verzija_fajla('inicijalizacija.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='izgled.css') }}?v={{ verzija_fajla('izgled.css') }}">
 </head>
@@ -56,8 +73,7 @@
 
 <main class="stranica">
     <section class="uvod">
-        <h1 data-i18n="naslov">Not a guess.
-A traceable score.</h1>
+        <h1 data-i18n="naslov">{{ stranica.h1 }}</h1>
     </section>
 
     <div class="mreza">
@@ -144,18 +160,18 @@ A traceable score.</h1>
                 </p>
                 <p class="skor-opis" id="skor-opis"></p>
 
-                <figure class="spektar" style="margin-left:0;margin-right:0;">
+                <figure class="spektar">
                     <svg id="spektar" viewBox="0 0 420 100" preserveAspectRatio="none" role="img" aria-label="Fuzzy output spectrum" data-i18n-aria="spektarAria"></svg>
                     <p class="spektar-dominantni" id="spektar-dominantni"></p>
                     <div class="spektar-skupovi" aria-hidden="true">
-                        <div class="spektar-grupa" style="--boja: var(--legit)">
+                        <div class="spektar-grupa spektar-grupa--legitiman">
                             <span class="spektar-grupa-naziv" data-i18n="osaLegitiman">Legitimate</span>
                             <span class="spektar-skupovi-lista">
                                 <span data-i18n="skupLegitiman">legitimate</span>
                                 <span data-i18n="skupEnergicno">strongly legitimate</span>
                             </span>
                         </div>
-                        <div class="spektar-grupa" style="--boja: var(--sumnjivo)">
+                        <div class="spektar-grupa spektar-grupa--sumnjivo">
                             <span class="spektar-grupa-naziv" data-i18n="osaSumnjivo">Suspicious</span>
                             <span class="spektar-skupovi-lista">
                                 <span data-i18n="skupBlagoSumnjiv">mildly suspicious</span>
@@ -163,7 +179,7 @@ A traceable score.</h1>
                                 <span data-i18n="skupVisokoSumnjiv">highly suspicious</span>
                             </span>
                         </div>
-                        <div class="spektar-grupa" style="--boja: var(--spam)">
+                        <div class="spektar-grupa spektar-grupa--spam">
                             <span class="spektar-grupa-naziv" data-i18n="osaSpam">Spam</span>
                             <span class="spektar-skupovi-lista">
                                 <span data-i18n="skupSpam">spam</span>
@@ -354,7 +370,8 @@ A traceable score.</h1>
     <span id="obavestenje-tekst">Copied</span>
 </div>
 
-    <script src="{{ url_for('static', filename='prevodi.js') }}?v={{ verzija_fajla('prevodi.js') }}"></script>
+    <script type="application/json" id="podaci-skupova">{{ skupovi_podaci|tojson }}</script>
+    <script src="{{ url_for('static', filename='prevodi_' ~ stranica.jezik ~ '.js') }}?v={{ verzija_fajla('prevodi_' ~ stranica.jezik ~ '.js') }}"></script>
 <script src="{{ url_for('static', filename='engine.js') }}?v={{ verzija_fajla('engine.js') }}"></script>
 
 </body>

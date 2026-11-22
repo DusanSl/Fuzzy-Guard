@@ -339,16 +339,33 @@ def _izdvoji_metapodatke(linije: list) -> tuple:
     return posaljilac, tema, kategorija, "\n".join(ostatak).strip()
 
 
-def _ucitaj_primere(jezik: str = "en") -> list:
-    if not PUTANJA_PRIMERI.exists():
-        return []
+_KEŠ_PRIMERA = {}
 
+
+def _ucitaj_primere() -> dict:
+    """Vraća ``{"en": [...], "sr": [...]}`` i kešira rezultat po mtime-u.
+
+    Parsiranje ``primeri.txt`` je čitanje celog fajla i deljenje na blokove.
+    Endpoint ``/primeri-svi`` je javni, pa bez keša svaki zahtev plaća taj rad.
+    """
+    if not PUTANJA_PRIMERI.exists():
+        return {"en": [], "sr": []}
+
+    try:
+        vreme = PUTANJA_PRIMERI.stat().st_mtime
+    except OSError:
+        _KEŠ_PRIMERA.clear()
+        return {"en": [], "sr": []}
+
+    keširan = _KEŠ_PRIMERA.get("sve")
+    if keširan and keširan[0] == vreme:
+        return keširan[1]
+
+    primeri_en = []
+    primeri_sr = []
     try:
         sadrzaj = PUTANJA_PRIMERI.read_text(encoding="utf-8")
         blokovi = [b.strip() for b in sadrzaj.split("---") if b.strip()]
-
-        primeri_en = []
-        primeri_sr = []
 
         for blok in blokovi:
             linije = blok.split("\n")
@@ -371,11 +388,13 @@ def _ucitaj_primere(jezik: str = "en") -> list:
                 primeri_en.append(zapis)
             elif tag.startswith("[sr]"):
                 primeri_sr.append(zapis)
-
-        return primeri_sr if jezik == "sr" else primeri_en
     except Exception:
-        return []
+        return {"en": [], "sr": []}
+
+    podaci = {"en": primeri_en, "sr": primeri_sr}
+    _KEŠ_PRIMERA["sve"] = (vreme, podaci)
+    return podaci
 
 
 def ucitaj_sve_primere(jezik: str = "en") -> list:
-    return _ucitaj_primere(jezik)
+    return _ucitaj_primere().get(jezik, [])

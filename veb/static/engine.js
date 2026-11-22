@@ -13,14 +13,19 @@ function sacuvajLokalno(kljuc, vrednost) {
 const smanjenoKretanje = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const jeMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-let jezik = ucitajLokalno('fg-prototip-jezik', 'en');
+// Jezik dolazi iz putanje: / je engleski, /sr/ je srpski. URL je jedini izvor
+// istine, pa se prikaz, <html lang>, canonical i hreflang ne mogu razići.
+let jezik = document.documentElement.dataset.jezik === 'sr' ? 'sr' : 'en';
 let tema = ucitajLokalno('fg-prototip-tema-v2', 'dark');
 let trenutniRezultat = null;
 let trenutniPogled = 'zasto';
 let istorija = [];
 let analizaUToku = false;
 
-function t() { return prevodi[jezik] || prevodi.en; }
+function t() {
+    const paket = window.prevodi || {};
+    return paket[jezik] || paket.en || {};
+}
 
 function pobjegni(tekst) {
     return String(tekst == null ? '' : tekst)
@@ -68,6 +73,21 @@ function bojaKategorije(kategorija) {
     return 'var(--legit)';
 }
 
+function klasaKategorije(kategorija) {
+    if (kategorija === 'SPAM') return 'spam';
+    if (kategorija === 'SUMNJIVO') return 'sumnjivo';
+    return 'legitiman';
+}
+
+// Širina ide preko CSSOM-a, ne kroz style atribut u HTML-u. CSP zato može da
+// ostane bez 'unsafe-inline' za stilove.
+function postaviSirine(koren) {
+    if (!koren) return;
+    koren.querySelectorAll('[data-sirina]').forEach(traka => {
+        traka.style.width = `${traka.dataset.sirina}%`;
+    });
+}
+
 function formatirajBroj(vrednost) {
     const zaokruzeno = Math.round(vrednost * 10) / 10;
     return Number.isInteger(zaokruzeno) ? String(zaokruzeno) : zaokruzeno.toFixed(1).replace('.', jezik === 'sr' ? ',' : '.');
@@ -94,14 +114,33 @@ function granicaZnakova() {
     const granica = polje ? Number(polje.dataset.maksZnakova) : NaN;
     return Number.isFinite(granica) && granica > 0 ? granica : 10000;
 }
-/* ---------- fuzzy sets (loaded from /skupovi) -------------------- */
+/* ---------- fuzzy sets (inlined into the page) -------------------- */
 
 let SKUPOVI_ULAZA = {};
 let SKUPOVI_IZLAZA = [];
 let skupoviUcitani = null;
 
+function skupoviIzStranice() {
+    const element = document.getElementById('podaci-skupova');
+    if (!element) return null;
+    try {
+        return JSON.parse(element.textContent);
+    } catch (greska) {
+        return null;
+    }
+}
+
 async function ucitajSkupove() {
     if (skupoviUcitani) return skupoviUcitani;
+
+    const ucitano = skupoviIzStranice();
+    if (ucitano) {
+        SKUPOVI_ULAZA = ucitano.ulazi || {};
+        SKUPOVI_IZLAZA = ucitano.izlazi || ucitano.skupovi || [];
+        skupoviUcitani = Promise.resolve(ucitano);
+        return skupoviUcitani;
+    }
+
     skupoviUcitani = fetch('/skupovi')
         .then(odgovor => {
             if (!odgovor.ok) throw new Error('skupovi');
@@ -453,9 +492,11 @@ function renderSignali(rezultat) {
                 <span class="signal-skup">${pobjegni(t().skupovi[dominantan.ime] || dominantan.ime)} <b>${pobjegni(formatirajDva(dominantaMu))}</b></span>
             </div>
             <div class="signal-vrednost"><b>${pobjegni(formatirajBroj(vrednost))}</b><span>${pobjegni(t().jedinice[kljuc])}</span></div>
-            <div class="signal-traka" style="--boja: ${bojaKategorije(dominantan.kategorija)}"><i style="width:${sirina}%"></i></div>
+            <div class="signal-traka signal-traka--${klasaKategorije(dominantan.kategorija)}"><i data-sirina="${sirina}"></i></div>
         </div>`;
     }).join('');
+
+    postaviSirine(document.getElementById('signali'));
 }
 
 /* ---------- explanation panels ----------------------------------- */
@@ -471,6 +512,7 @@ function renderPogled() {
     } else {
         kontejner.innerHTML = napraviZasto(trenutniRezultat);
     }
+    postaviSirine(kontejner);
 
     document.querySelectorAll('[data-pogled]').forEach(dugme => {
         const aktivan = dugme.dataset.pogled === trenutniPogled;
@@ -501,7 +543,7 @@ function napraviZasto(rezultat) {
         }).join('') + '</div>');
     }
 
-    elementi.push(`<div class="pogled-naslov-red" style="margin-top:13px"><p class="pogled-naslov">${pobjegni(t().prepoznate)}</p>${pomoc('tezine', t().pomocTezineNaslov, t().pomocTezine)}</div>`);
+    elementi.push(`<div class="pogled-naslov-red pogled-naslov-red--odmaknut"><p class="pogled-naslov">${pobjegni(t().prepoznate)}</p>${pomoc('tezine', t().pomocTezineNaslov, t().pomocTezine)}</div>`);
 
     if (rezultat.recnik) {
         const nazivRecnika = t()[rezultat.recnik] || rezultat.recnik;
@@ -640,21 +682,20 @@ function napraviPravila(rezultat) {
 
     const stavke = aktivna.map(pravilo => {
         const opis = (jezik === 'sr' ? pravilo.uslov_sr : pravilo.uslov_en) || '';
-        const boja = bojaKategorije(pravilo.kategorija);
-        return `<li class="pravilo" style="--boja: ${boja}">
+        return `<li class="pravilo pravilo--${klasaKategorije(pravilo.kategorija)}">
             <div class="pravilo-vrh">
                 <span class="pravilo-id">${pobjegni(pravilo.naziv)}</span>
                 <span class="pravilo-uslov">${pobjegni(opis)}</span>
             </div>
             <div class="pravilo-dno">
-                <div class="pravilo-traka"><i style="width:${Math.max(2, pravilo.jacina * 100)}%"></i></div>
+                <div class="pravilo-traka"><i data-sirina="${Math.max(2, pravilo.jacina * 100)}"></i></div>
                 <span class="pravilo-kat">${pobjegni(t().kategorije[pravilo.kategorija])}</span>
                 <span class="pravilo-jacina">${pobjegni(formatirajDva(pravilo.jacina))}</span>
             </div>
         </li>`;
     }).join('');
 
-    return naslov + `<ul class="pravila" style="list-style:none;margin:0;padding:0">${stavke}</ul>`;
+    return naslov + `<ul class="pravila">${stavke}</ul>`;
 }
 
 /* ---------- recent checks ---------------------------------------- */
@@ -677,7 +718,6 @@ function renderIstorija() {
     lista.innerHTML = istorija.map((stavka, indeks) => {
         const rezultat = stavka.rezultat;
         const kategorija = rezultat.kategorija;
-        const boja = bojaKategorije(kategorija);
         const aktivan = !!trenutniRezultat && stavka.tekst === trenutniRezultat.tekst;
         const brojReci = Math.round(rezultat.vrednosti.kljucne_reci);
         const brojLinkova = rezultat.vrednosti.broj_linkova;
@@ -685,7 +725,7 @@ function renderIstorija() {
         const meta = `${brojReci} ${t().metaRec(brojReci)} · ${brojLinkova} ${t().metaLink(brojLinkova)} · ${caps}% ${t().metaCaps}`;
         const pregled = stavka.tekst.replace(/\s+/g, ' ').slice(0, 100);
 
-        return `<button class="istorija-red" type="button" data-indeks="${indeks}" aria-current="${aktivan ? 'true' : 'false'}" style="--boja: ${boja}">
+        return `<button class="istorija-red istorija-red--${klasaKategorije(kategorija)}" type="button" data-indeks="${indeks}" aria-current="${aktivan ? 'true' : 'false'}">
             <span class="istorija-tacka"></span>
             <span class="istorija-tekst">
                 <span class="istorija-pregled">${pobjegni(pregled)}</span>
@@ -933,6 +973,34 @@ function promeniTemu() {
     primeniTemu();
 }
 
+function azurirajMetapodatke() {
+    const podaci = document.documentElement.dataset;
+    const naslov = jezik === 'sr' ? podaci.naslovSr : podaci.naslovEn;
+    const opis = jezik === 'sr' ? podaci.opisSr : podaci.opisEn;
+
+    if (naslov) {
+        document.title = naslov;
+        const ogNaslov = document.querySelector('meta[property="og:title"]');
+        if (ogNaslov) ogNaslov.setAttribute('content', naslov);
+        const twitterNaslov = document.querySelector('meta[name="twitter:title"]');
+        if (twitterNaslov) twitterNaslov.setAttribute('content', naslov);
+    }
+    if (opis) {
+        const opisElement = document.querySelector('meta[name="description"]');
+        if (opisElement) opisElement.setAttribute('content', opis);
+        const ogOpis = document.querySelector('meta[property="og:description"]');
+        if (ogOpis) ogOpis.setAttribute('content', opis);
+    }
+
+    // Canonical i og:url prate jezik, da se URL i metapodaci ne raziđu posle
+    // promene u pregledaču.
+    const adresa = window.location.origin + (jezik === 'sr' ? '/sr/' : '/');
+    const kanonski = document.querySelector('link[rel="canonical"]');
+    if (kanonski) kanonski.setAttribute('href', adresa);
+    const ogUrl = document.querySelector('meta[property="og:url"]');
+    if (ogUrl) ogUrl.setAttribute('content', adresa);
+}
+
 function primeniJezik() {
     const recnik = t();
     document.documentElement.lang = jezik;
@@ -964,6 +1032,7 @@ function primeniJezik() {
     document.getElementById('precica').textContent = jeMac ? '⌘↵' : 'Ctrl ↵';
 
     primeniTemu();
+    azurirajMetapodatke();
 
     if (trenutniRezultat) {
         prikaziRezultat(trenutniRezultat, { animiraj: false });
@@ -974,9 +1043,45 @@ function primeniJezik() {
     azurirajBrojZnakova();
 }
 
-function promeniJezik() {
-    jezik = jezik === 'sr' ? 'en' : 'sr';
-    sacuvajLokalno('fg-prototip-jezik', jezik);
+/* Drugi jezik se učitava tek kada korisnik pređe na njega. Prvo učitavanje
+   zato šalje samo jedan prevod. */
+function ucitajPrevod(nacin) {
+    if (window.prevodi && window.prevodi[nacin]) return Promise.resolve();
+
+    const podaci = document.documentElement.dataset;
+    const verzija = nacin === 'sr' ? podaci.verzijaPrevodaSr : podaci.verzijaPrevodaEn;
+
+    return new Promise((resolve, reject) => {
+        const skripta = document.createElement('script');
+        skripta.src = `/static/prevodi_${nacin}.js` + (verzija ? `?v=${verzija}` : '');
+        skripta.onload = () => resolve();
+        skripta.onerror = () => reject(new Error('prevod'));
+        document.head.appendChild(skripta);
+    });
+}
+
+async function promeniJezik() {
+    const novi = jezik === 'sr' ? 'en' : 'sr';
+
+    try {
+        await ucitajPrevod(novi);
+    } catch (greska) {
+        prikaziGresku(t().greskaMreza);
+        return;
+    }
+
+    jezik = novi;
+    document.documentElement.dataset.jezik = jezik;
+
+    const putanja = jezik === 'sr' ? '/sr/' : '/';
+    if (window.location.pathname !== putanja) {
+        window.history.replaceState(
+            { jezik },
+            '',
+            putanja + window.location.search + window.location.hash
+        );
+    }
+
     primeniJezik();
 }
 

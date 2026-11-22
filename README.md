@@ -84,16 +84,38 @@ The defuzzified `spam_score` (0-100%) is then interpreted linguistically: each o
 - Responses containing message text are marked `Cache-Control: no-store`.
 - The app sends security headers including CSP, `X-Content-Type-Options`,
   `X-Frame-Options`, `Permissions-Policy`, COOP and CORP. HSTS is added only on
-  HTTPS responses.
-- `/analiziraj` is rate-limited per client address (120 requests per 60 seconds
-  by default). Set `FUZZY_GUARD_GRANICA_ZAHTEVA` and
+  HTTPS responses. The CSP allows no inline scripts and no inline styles: the
+  script files set bar widths through the CSSOM, and colours come from classes.
+- `/analiziraj` and `/primeri-svi` are rate-limited per client address (120
+  requests per 60 seconds by default). Set `FUZZY_GUARD_GRANICA_ZAHTEVA` and
   `FUZZY_GUARD_PROZOR_ZAHTEVA` to change it.
 - The limiter uses `REMOTE_ADDR` and ignores `X-Forwarded-For` by default. If the
   app runs behind a reverse proxy, set `FUZZY_GUARD_PROXY_SLOJEVI` to the number
   of proxy layers, and only then trust the forwarded address. A wrong value
   either merges all visitors into one address or lets a client spoof its own.
+- The `Host` header is validated when `FUZZY_GUARD_DOMENI` is set, because it
+  becomes the canonical and Open Graph URL. Set it to the public domain and the
+  local addresses, for example
+  `FUZZY_GUARD_DOMENI=dusan86.pythonanywhere.com,127.0.0.1,localhost`.
 - Text responses are gzip-compressed when the client accepts it. Static files
-  keep their immutable cache, because the URL changes with each file version.
+  carry an immutable cache and a `?v=<mtime>` version, because the file name
+  changes with its content.
+
+## URLs, Languages and Search
+
+- `/` serves the English page. `/sr/` serves the same page with `lang="sr"` and
+  Serbian title, description and first heading. `/sr` redirects to `/sr/`.
+- Both pages declare `hreflang` for `en`, `sr` and `x-default`, and each has its
+  own `canonical` URL.
+- Switching the language in the interface keeps the page in place, loads the
+  other copy file, and rewrites the address with `replaceState`. The URL and the
+  visible language therefore never disagree.
+- The server sends `robots.txt`, `sitemap.xml` with both URLs and `lastmod`, a
+  1200×630 Open Graph card, and `WebApplication` structured data.
+- Only the head, the first heading and the metadata are localised on the server.
+  The rest of the interface is localised by `prevodi_en.js` / `prevodi_sr.js`.
+  Browsers render the result; a crawler that does not run scripts reads the
+  English body on both URLs.
 
 ## Project Structure
 
@@ -124,8 +146,9 @@ Fuzzy-Guard/
 │   │   ├── fonts/
 │   │   │   └── MonaSansVF[wght,opsz].woff2
 │   │   ├── izgled.css      # Styling (Dark mode, responsive grid layout)
-│   │   ├── inicijalizacija.js  # Applies saved theme and language before first paint
-│   │   ├── prevodi.js      # English/Serbian UI copy
+│   │   ├── inicijalizacija.js  # Applies saved theme before first paint
+│   │   ├── prevodi_en.js    # English UI copy
+│   │   ├── prevodi_sr.js    # Serbian UI copy
 │   │   ├── engine.js       # Client-side logic: fetch calls, history rendering, explanations
 │   │   └── ikona.svg       # Application logo
 │   └── sabloni/
@@ -143,7 +166,6 @@ Fuzzy-Guard/
 ├── primeri.txt             # Pre-configured test emails (separated by '---')
 ├── run.bat                 # One-click Windows launcher
 ├── AGENTS.md               # Project conventions (naming, academic constraints)
-├── Procfile                # Deployment configuration (web: waitress-serve ... main:app)
 └── .gitignore
 ```
 
@@ -324,12 +346,11 @@ Analyzes an email's body text and returns the computed fuzzy attributes and clas
 
 ### `GET /primeri-svi?jezik=en|sr`
 
-Returns the sample emails for the given language, including `From`, `Subject` and `Category` metadata.
+Returns the sample emails for the given language, including `From`, `Subject` and `Category` metadata. The parsed file is cached and refreshed when `primeri.txt` changes, and the endpoint shares the request limit with `/analiziraj`.
 
 ### `GET /skupovi`
 
-Returns all input and output membership functions. The UI builds its spectrum
-from this endpoint, so the curves can never drift from the backend.
+Returns all input and output membership functions. The page embeds the same payload, so the spectrum cannot drift from the backend and the first render needs no extra request. The endpoint remains for API clients.
 
 ```json
 {
@@ -596,6 +617,12 @@ cd ~/fuzzy-guard && git pull
 ```
 
 followed by **Reload** on the Web tab.
+
+PythonAnywhere serves `/static/*` with its own static server, before Flask. It
+gzip-compresses those files and sends `Last-Modified`, but it does not send
+`Cache-Control` or `ETag`. The Flask cache headers and the `?v=<mtime>` query
+therefore apply only when Flask serves the file (local run, Docker). In
+production the browser uses heuristic freshness and revalidates the asset.
 
 `.github/dependabot.yml` opens weekly pull requests for Python packages and for
 GitHub Actions. Review every `scikit-learn` bump with care: the committed

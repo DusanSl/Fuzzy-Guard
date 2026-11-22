@@ -661,6 +661,122 @@ def test_dashboard_ima_preskoci_link_i_meta_opis():
     assert 'rel="canonical"' in tekst
 
 
+def test_stranica_učitava_samo_jedan_prevod_i_ugrađuje_skupove():
+    from main import app
+    klijent = app.test_client()
+
+    en = klijent.get("/").get_data(as_text=True)
+    assert "prevodi_en.js" in en
+    assert "prevodi_sr.js" not in en
+    assert 'id="podaci-skupova"' in en
+    assert 'type="application/json"' in en
+
+    sr = klijent.get("/sr/").get_data(as_text=True)
+    assert "prevodi_sr.js" in sr
+    assert "prevodi_en.js" not in sr
+
+
+def test_nema_inline_stilova_u_markapu():
+    from main import app
+    klijent = app.test_client()
+
+    for putanja in ("/", "/sr/"):
+        telo = klijent.get(putanja).get_data(as_text=True)
+        posle_body = telo.split("<body>", 1)[1]
+        assert "style=" not in posle_body
+        assert "'unsafe-inline'" not in telo
+
+
+def test_srpska_stranica_ima_hreflang_canonical_i_json_ld():
+    from main import app
+    klijent = app.test_client()
+
+    odgovor = klijent.get("/sr/")
+    assert odgovor.status_code == 200
+    tekst = odgovor.get_data(as_text=True)
+
+    assert 'lang="sr"' in tekst
+    assert 'hreflang="en"' in tekst
+    assert 'hreflang="sr"' in tekst
+    assert 'hreflang="x-default"' in tekst
+    assert 'rel="canonical" href="http://localhost/sr/"' in tekst
+    assert 'property="og:image"' in tekst
+    assert "WebApplication" in tekst
+    assert "Nije nagađanje" in tekst
+
+    engleski = klijent.get("/").get_data(as_text=True)
+    assert 'rel="canonical" href="http://localhost/"' in engleski
+    assert 'lang="en"' in engleski
+
+
+def test_trusted_hosts_odbija_tuđi_domen(monkeypatch):
+    from main import app
+
+    monkeypatch.setitem(app.config, "TRUSTED_HOSTS", ["primer.test"])
+    klijent = app.test_client()
+
+    dozvoljen = klijent.get("/", base_url="http://primer.test")
+    assert dozvoljen.status_code == 200
+
+    odbijen = klijent.get("/", base_url="http://zlikovac.test")
+    assert odbijen.status_code == 400
+
+
+def test_greska_500_je_html_za_pregledač_a_json_za_klijenta(monkeypatch):
+    from main import app
+
+    def pukni():
+        raise RuntimeError("test")
+
+    monkeypatch.setattr("main._podaci_skupova", pukni)
+    klijent = app.test_client()
+
+    pregledac = klijent.get("/", headers={"Accept": "text/html"})
+    assert pregledac.status_code == 500
+    assert pregledac.mimetype == "text/html"
+    assert 'lang="en"' in pregledac.get_data(as_text=True)
+
+    api = klijent.get("/skupovi")
+    assert api.status_code == 500
+    assert api.get_json()["greska"]
+
+
+def test_favicon_i_sitemap_alternate():
+    from main import app
+    klijent = app.test_client()
+
+    ikona = klijent.get("/favicon.ico")
+    assert ikona.status_code == 200
+    assert ikona.mimetype == "image/svg+xml"
+    assert "immutable" in ikona.headers["Cache-Control"]
+
+    sitemap = klijent.get("/sitemap.xml").get_data(as_text=True)
+    assert sitemap.count("<url>") == 2
+    assert "<lastmod>" in sitemap
+    assert sitemap.count('rel="alternate"') == 6
+
+
+def test_primeri_se_kesiraju_i_ograničavaju(monkeypatch):
+    from main import _zahtevi_po_ip, app
+    from obrada_teksta.analizator import _ucitaj_primere
+
+    prvi = _ucitaj_primere()
+    drugi = _ucitaj_primere()
+    assert prvi is drugi
+    assert prvi["en"] and prvi["sr"]
+
+    _zahtevi_po_ip.clear()
+    monkeypatch.setattr("main.GRANICA_ZAHTEVA", 1)
+    klijent = app.test_client()
+    try:
+        assert klijent.get("/primeri-svi").status_code == 200
+        odgovor = klijent.get("/primeri-svi")
+        assert odgovor.status_code == 429
+        assert odgovor.headers["Retry-After"] == "60"
+    finally:
+        _zahtevi_po_ip.clear()
+
+
 
 
 

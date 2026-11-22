@@ -26,6 +26,16 @@ def main():
         page.set_default_timeout(ROK_KORAKA_MS)
         page.set_default_navigation_timeout(ROK_UCITAVANJA_MS)
 
+        # Skripte se učitavaju sa istog porekla; CSP prekršaj ili greška u
+        # engine.js moraju da obore test, a ne da ostanu u konzoli.
+        greske_konzole = []
+        page.on(
+            "console",
+            lambda poruka: greske_konzole.append(poruka.text)
+            if poruka.type == "error"
+            else None,
+        )
+
         # "domcontentloaded" je dovoljno: sve što test čeka posle ovoga ima
         # sopstveni uslov i rok, a "networkidle" ume da visi na sporoj mreži.
         page.goto(URL, wait_until="domcontentloaded")
@@ -62,6 +72,21 @@ def main():
         page.click('[data-otvori-metod]')
         assert page.locator("#metod").is_visible()
         assert page.locator("#spektar-metod path").count() >= 6
+        page.click('[data-zatvori-metod]')
+
+        # Promena jezika menja URL, <html lang> i tekst, a rezultat ostaje.
+        score_pre = page.inner_text("#skor-broj")
+        page.click("#jezik-dugme")
+        page.wait_for_function("() => document.documentElement.lang === 'sr'")
+        assert page.url.rstrip("/").endswith("/sr"), page.url
+        assert page.inner_text("#pokreni-tekst").strip() == "Pokreni analizu"
+        assert page.inner_text("#skor-broj").replace(",", ".") == score_pre.replace(",", ".")
+
+        page.click("#jezik-dugme")
+        page.wait_for_function("() => document.documentElement.lang === 'en'")
+        assert not page.url.rstrip("/").endswith("/sr"), page.url
+
+        assert not greske_konzole, greske_konzole
 
         browser.close()
         print(f"UI smoke OK: {kategorija} {skor}")
