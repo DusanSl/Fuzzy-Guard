@@ -111,11 +111,15 @@ The defuzzified `spam_score` (0-100%) is then interpreted linguistically: each o
   other copy file, and rewrites the address with `replaceState`. The URL and the
   visible language therefore never disagree.
 - The server sends `robots.txt`, `sitemap.xml` with both URLs and `lastmod`, a
-  1200×630 Open Graph card, and `WebApplication` structured data.
-- Only the head, the first heading and the metadata are localised on the server.
-  The rest of the interface is localised by `prevodi_en.js` / `prevodi_sr.js`.
-  Browsers render the result; a crawler that does not run scripts reads the
-  English body on both URLs.
+  1200×630 Open Graph card, and `WebApplication` structured data. Those two
+  crawler files are cacheable for one hour; pages that can contain email text
+  stay `no-store`.
+- The whole initial HTML is rendered on the server from
+  `veb/prevodi/<jezik>.json`. A crawler that does not run scripts therefore
+  reads Serbian text on `/sr/`, not English. `engine.js` then updates the
+  dynamic parts, and `/prevodi/<jezik>.js` serves the same JSON to the browser.
+- The web app manifest is per language: `/sr/` links a manifest with
+  `start_url: "/sr/"` and `lang: "sr"`.
 
 ## Project Structure
 
@@ -142,14 +146,16 @@ Fuzzy-Guard/
 │   ├── sr_spamassassin.tsv    # Serbian corpus (MT + synthetic spam fallback)
 │   └── SMSSpamCollection.tsv
 ├── veb/
+│   ├── prevodi/
+│   │   ├── en.json         # English UI copy (single source, also served as JS)
+│   │   └── sr.json         # Serbian UI copy
+│   ├── prevodi_interfejsa.py # Loads the JSON, serves it as /prevodi/<lang>.js
 │   ├── static/
-│   │   ├── fonts/
-│   │   │   └── MonaSansVF[wght,opsz].woff2
 │   │   ├── izgled.css      # Styling (Dark mode, responsive grid layout)
 │   │   ├── inicijalizacija.js  # Applies saved theme before first paint
-│   │   ├── prevodi_en.js    # English UI copy
-│   │   ├── prevodi_sr.js    # Serbian UI copy
 │   │   ├── engine.js       # Client-side logic: fetch calls, history rendering, explanations
+│   │   ├── manifest_en.webmanifest
+│   │   ├── manifest_sr.webmanifest
 │   │   └── ikona.svg       # Application logo
 │   └── sabloni/
 │       └── dashboard.html  # Main GUI markup (forms, history panel, results grid)
@@ -572,11 +578,27 @@ Dataset sources:
   Mamdani inference: if two inputs have the same membership in every set and
   activate the same rules with the same strength, the defuzzified output is
   identical by definition.
+- The score is rounded to two decimals **before** the category is derived. The
+  interface shows the same rounded value, so a displayed 73.07 can never carry
+  the `SUMNJIVO` label while the spam set owns 73.07.
 - Serbian coverage comes from a **hybrid machine-translated + synthetic** corpus,
   not a real Serbian benchmark. Translation preserves labels but not formatting,
   and the synthetic spam inflates the Serbian metrics.
 - SMS recall is near zero because the four text features are email-shaped. This
   is documented rather than hidden; a real SMS model would need SMS features.
+- **Cyrillic Serbian is not supported.** Both learned lexicons are Latin script.
+  A message written in Cyrillic gets no keyword hits, so only links, capitals
+  and punctuation move the score. The Serbian interface uses Latin script, and
+  the Serbian corpus is Latin, so this is a documented scope limit, not a bug.
+- Very short messages are marked with `prekratak_tekst: true`. The score is
+  still computed and shown, because nothing may replace the fuzzy pipeline, but
+  the interface adds a note that the text signals are not reliable at that
+  length. Three exclamation marks, for example, give a punctuation rate of
+  100 percent.
+- The built-in demo on page load uses the first example per category from
+  `primeri.txt` whose result matches its label, and the result is computed on
+  the server before the page is sent. The demo therefore cannot show a "spam"
+  sample in the suspicious band.
 - The manual dictionary was removed because generic words ("account", "update",
   "confirm") caused false positives. The old list remains only as the `legacy`
   evaluation baseline.
@@ -617,6 +639,15 @@ cd ~/fuzzy-guard && git pull
 ```
 
 followed by **Reload** on the Web tab.
+
+Set two environment variables on the Web tab:
+
+- `FUZZY_GUARD_DOMENI=dusan86.pythonanywhere.com` so `canonical`, Open Graph and
+  `sitemap.xml` use the real domain and not the request `Host` header.
+- `FUZZY_GUARD_PROXY_SLOJEVI=1` so the limiter sees the visitor address and HSTS
+  is sent. With `0`, every visitor shares one rate-limit bucket.
+
+The application logs a warning at startup when either value is missing.
 
 PythonAnywhere serves `/static/*` with its own static server, before Flask. It
 gzip-compresses those files and sends `Last-Modified`, but it does not send

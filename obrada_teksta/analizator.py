@@ -82,7 +82,10 @@ _UZORAK_HREF = re.compile(r"(?i)href\s*=\s*[\"']([^\"']+)[\"']")
 # teksta za svaku poziciju. Sa ``[^>]*`` je 10.000 znakova "<script>" trošilo
 # preko sekunde procesora po zahtevu, a ``/analiziraj`` je javni endpoint.
 _UZORAK_SKRIPT_OTVARANJE = re.compile(r"(?i)<(script|style)\b[^<>]*>")
-_UZORAK_TAG = re.compile(r"(?s)<[^<>]*>")
+# Oznaka mora da počne slovom posle "<" ili "</". Bez toga bi poređenje
+# "Price < 100 EUR and quantity > 5" izgledalo kao oznaka i ceo komad teksta
+# bi nestao iz analize.
+_UZORAK_TAG = re.compile(r"(?s)</?[A-Za-z][^<>]*>")
 _UZORAK_PREKIDA = re.compile(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>|</h[1-6]>")
 _UZORAK_CAPS = re.compile(r"\b[A-Z\u010c\u0106\u0160\u017d\u0110]{3,}\b")
 _UZORAK_INTERPUNKCIJA = re.compile(r"[!?]+")
@@ -123,10 +126,19 @@ def _ukloni_skriptove(tekst: str) -> str:
 
 
 def _ocisti_html(tekst: str) -> str:
-    """Dekodira entitete i uklanja HTML, ostavljajući vidljivi tekst."""
-    tekst = html.unescape(tekst)
+    """Uklanja HTML i vraća vidljivi tekst.
+
+    Redosled je bitan. Oznake se uklanjaju pre dekodiranja entiteta, pa
+    poređenje sa ``<`` i ``>`` ostaje u tekstu. Posle dekodiranja se prolaz
+    ponavlja, jer entitet može da sakrije oznaku (``&lt;b&gt;``). Bez drugog
+    prolaza bi takva oznaka ostala u tekstu i kvarno uticala na brojanje
+    interpunkcije i velikih slova.
+    """
     tekst = _ukloni_skriptove(tekst)
     tekst = _UZORAK_PREKIDA.sub(" ", tekst)
+    tekst = _UZORAK_TAG.sub(" ", tekst)
+    tekst = html.unescape(tekst)
+    tekst = _ukloni_skriptove(tekst)
     tekst = _UZORAK_TAG.sub(" ", tekst)
     return re.sub(r"\s+", " ", tekst).strip()
 

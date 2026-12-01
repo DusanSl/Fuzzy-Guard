@@ -2,6 +2,7 @@ import gzip
 import os
 from collections import OrderedDict, deque
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -9,6 +10,7 @@ from time import monotonic
 from flask import (
     Flask,
     Response,
+    abort,
     jsonify,
     render_template,
     request,
@@ -26,10 +28,15 @@ from obrada_teksta.analizator import (
 from fazi.skupovi import IZLAZNI_SKUPOVI_DEFINICIJE, ULAZNI_SKUPOVI_DEFINICIJE
 from fazi.zakljucivanje import pokreni_fis
 from neuronska_mreza.predikcija import pouzdanje_nn
+from veb.prevodi_interfejsa import js_za_jezik, ucitaj_prevod, verzija_prevoda
 
 KOREN = Path(__file__).parent
 MAKS_DUŽINA_ZAHTEVA = 256 * 1024
 MAKS_ANALIZIRANIH_ZNAKOVA = 10_000
+# Ispod ove dužine četiri tekstualna signala nemaju dovoljno uzorka: tri
+# uzvičnika daju interpunkciju od 100 procenata. Ocena se i dalje prikazuje,
+# ali uz napomenu da nije pouzdana.
+NAJMANJE_ZNAKOVA_ZA_PROCENU = 20
 
 # Šabloni dodaju ?v=<mtime> na CSS i JS, pa statika može dugo da se kešira:
 # novi sadržaj uvek dobija novi URL.
@@ -77,6 +84,13 @@ DOMENI = tuple(
 )
 if DOMENI:
     app.config["TRUSTED_HOSTS"] = list(DOMENI)
+elif not app.debug and not app.testing:
+    # Bez spiska domena canonical, OG i sitemap preuzimaju Host zaglavlje.
+    # PythonAnywhere presreće nepoznate hostove, ali druga okruženja ne moraju.
+    app.logger.warning(
+        "FUZZY_GUARD_DOMENI nije postavljen: canonical i sitemap URL-ovi "
+        "preuzimaju Host zaglavlje. Postavite javni domen u produkciji."
+    )
 
 # Broj slojeva obrnutog proksija ispred aplikacije. Podrazumevano 0: tada se
 # X-Forwarded-* ignorišu, pa klijent ne može da lažira svoju IP adresu i zaobiđe
@@ -163,8 +177,8 @@ def _jezik_za_zahtev() -> str:
 
 
 # Naslov, opis i naslov prvog nivoa po jeziku. Crawler ne izvršava skripte, pa
-# ove vrednosti moraju da dođu iz šablona. Ostali tekst interfejsa menja
-# prevodi_en.js / prevodi_sr.js.
+# ove vrednosti moraju da dođu iz šablona. Ostali tekst dolazi iz
+# ``veb/prevodi/<jezik>.json``, koji server ugrađuje u HTML.
 PREVODI_STRANICE = {
     "en": {
         "jezik": "en",
@@ -202,6 +216,9 @@ def bezbednosna_zaglavlja(odgovor):
     if request.endpoint in ("static", "favicon"):
         # Šabloni dodaju ?v=<mtime>, pa se ime fajla menja sa sadržajem.
         odgovor.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif request.endpoint in ("prevod_js", "robots", "sitemap"):
+        # Ovi odgovori ne sadrže tekst emaila. Crawler ih sme da kešira.
+        odgovor.headers["Cache-Control"] = "public, max-age=3600"
     else:
         # Odgovor može da sadrži tekst emaila, pa ga posrednici ne smeju da
         # čuvaju u kešu.
@@ -217,7 +234,17 @@ def cache_busting():
             return int(puna_putanja.stat().st_mtime)
         except OSError:
             return 0
-    return dict(verzija_fajla=verzija_fajla)
+    return dict(
+        verzija_fajla=verzija_fajla,
+        verzija_prevoda=verzija_prevoda,
+    )
+
+
+# Keš kompresovane statike. URL nosi ?v=<mtime>, pa se sadržaj za isti URL ne
+# menja; keš je ograničen da ne raste sa brojem fajlova.
+MAKS_KEŠIRANIH_KOMPRESIJA = 32
+_kompresije = OrderedDict()
+_kompresije_lock = Lock()
 
 
 def _treba_kompresiju(odgovor) -> bool:
@@ -247,6 +274,20 @@ def kompresuj_odgovor(odgovor):
     if "gzip" not in request.accept_encodings:
         return odgovor
 
+    # Samo odgovori čiji URL nosi verziju smeju da se keširaju po URL-u.
+    keš_kljuc = None
+    if request.endpoint in ("static", "favicon", "prevod_js"):
+        keš_kljuc = (request.endpoint, request.full_path)
+        with _kompresije_lock:
+            zapamceno = _kompresije.get(keš_kljuc)
+            if zapamceno is not None:
+                _kompresije.move_to_end(keš_kljuc)
+        if zapamceno is not None:
+            odgovor.set_data(zapamceno)
+            odgovor.headers["Content-Encoding"] = "gzip"
+            odgovor.headers.pop("ETag", None)
+            return odgovor
+
     # Statika se šalje u passthrough režimu; telo mora prvo da se pročita.
     if odgovor.direct_passthrough:
         odgovor.direct_passthrough = False
@@ -257,6 +298,12 @@ def kompresuj_odgovor(odgovor):
     kompresovano = gzip.compress(podaci, compresslevel=6)
     if len(kompresovano) >= len(podaci):
         return odgovor
+
+    if keš_kljuc is not None:
+        with _kompresije_lock:
+            _kompresije[keš_kljuc] = kompresovano
+            while len(_kompresije) > MAKS_KEŠIRANIH_KOMPRESIJA:
+                _kompresije.popitem(last=False)
 
     odgovor.set_data(kompresovano)
     odgovor.headers["Content-Encoding"] = "gzip"
@@ -426,11 +473,124 @@ def skupovi():
     return jsonify(_podaci_skupova())
 
 
+@app.route("/prevodi/<jezik>.js")
+def prevod_js(jezik):
+    """Prevodi interfejsa kao JS fajl, izveden iz JSON izvora."""
+    if jezik not in ("en", "sr"):
+        abort(404)
+    odgovor = Response(js_za_jezik(jezik), mimetype="application/javascript")
+    # URL nosi ?v=<mtime>, pa se sadržaj za isti URL nikad ne menja.
+    odgovor.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return odgovor
+
+
+# Oznaka u ``primeri.txt`` -> kategorija koju demo mora da prikaže.
+KATEGORIJA_PO_OZNAKI = {
+    "legitiman": "LEGITIMAN",
+    "sumnjiv": "SUMNJIVO",
+    "prevara": "SPAM",
+}
+
+
+def _analiziraj_tekst(tekst_emaila: str, nacin_recnika: str) -> dict:
+    """Ceo pipeline: ulazi, neuronska mreža, fazi zaključivanje, objašnjenje.
+
+    Deli ga ``/analiziraj`` i ugrađeni demo, pa prvo učitavanje stranice ne
+    troši tri dodatna POST zahteva.
+    """
+    skraceno = len(tekst_emaila) > MAKS_ANALIZIRANIH_ZNAKOVA
+    analizirani_tekst = tekst_emaila[:MAKS_ANALIZIRANIH_ZNAKOVA]
+
+    ulazi = analiziraj_email(analizirani_tekst, nacin_recnik=nacin_recnika)
+
+    # Mreža dobija iste četiri karakteristike i vraća samo peti ulaz. Ako
+    # model ne postoji ili ne odgovara rečniku, vrednost je neutralna 50 i
+    # sistem se ponaša kao čist fazi sistem.
+    nn_pouzdanje = pouzdanje_nn(ulazi, ulazi.get("recnik", nacin_recnika))
+
+    rezultat_fis = pokreni_fis(
+        ulazi["kljucne_reci"],
+        ulazi["broj_linkova"],
+        ulazi["caps_procenat"],
+        ulazi["interpunkcija"],
+        nn_pouzdanje,
+    )
+
+    return {
+        # Vidljivi tekst se šalje samo u objasnjenje.tekst; duplo slanje celog
+        # teksta je na ulazu od 10.000 znakova pravilo odgovor većim za ~10 KB.
+        "skraceno":        skraceno,
+        "prekratak_tekst": len(tekst_emaila) < NAJMANJE_ZNAKOVA_ZA_PROCENU,
+        "recnik":          ulazi.get("recnik", nacin_recnika),
+        "kljucne_reci":    ulazi["kljucne_reci"],
+        "broj_linkova":    ulazi["broj_linkova"],
+        "caps_procenat":   ulazi["caps_procenat"],
+        "interpunkcija":   ulazi["interpunkcija"],
+        "nn_pouzdanje":    round(nn_pouzdanje, 2),
+        "spam_score":      rezultat_fis["spam_score"],
+        "kategorija":      rezultat_fis["kategorija"],
+        "objasnjenje": {
+            "tekst":           ulazi.get("vidljivi_tekst", ""),
+            "pokrivene_reci":  ulazi.get("pokrivene_reci", []),
+            "oznake":          ulazi.get("oznake", []),
+            "aktivna_pravila": rezultat_fis.get("aktivna_pravila", []),
+            "ulazi":           rezultat_fis.get("ulazi", {}),
+        },
+    }
+
+
+def _verzija_podataka() -> tuple:
+    """Vremena izmene rečnika i modela, da demo keš ne ostane zastareo."""
+    putanje = [
+        *(KOREN / "podaci").glob("recnik_naucen_*.json"),
+        *(KOREN / "podaci").glob("model_nn_*.joblib"),
+    ]
+    verzije = []
+    for putanja in putanje:
+        try:
+            verzije.append(int(putanja.stat().st_mtime))
+        except OSError:
+            verzije.append(0)
+    return tuple(verzije)
+
+
+@lru_cache(maxsize=8)
+def _demo_primeri_kes(jezik: str, verzija: tuple) -> dict:
+    primeri = ucitaj_sve_primere(jezik)
+    izbor = {}
+    for oznaka, ocekivana in KATEGORIJA_PO_OZNAKI.items():
+        grupa = [primer for primer in primeri if primer["kategorija"] == oznaka]
+        if not grupa:
+            continue
+        # Prvi primer čija se ocena poklapa sa oznakom. Time demo prikazuje
+        # ono što interfejs obećava, a ne slučajan pogodak.
+        izabran = None
+        for primer in grupa:
+            rezultat = _analiziraj_tekst(primer["tekst"], "auto")
+            if izabran is None:
+                izabran = (primer, rezultat)
+            if rezultat["kategorija"] == ocekivana:
+                izabran = (primer, rezultat)
+                break
+        primer, rezultat = izabran
+        izbor[oznaka] = {
+            "posaljilac": primer["posaljilac"],
+            "tema": primer["tema"],
+            "tekst": primer["tekst"],
+            "rezultat": rezultat,
+        }
+    return izbor
+
+
+def _demo_primeri(jezik: str) -> dict:
+    return _demo_primeri_kes(jezik, _verzija_podataka())
+
+
 def _prikazi_stranicu(jezik: str):
     """Renderuje dashboard na traženom jeziku.
 
-    Metapodaci za pretraživače i prvi naslov dolaze iz šablona, jer crawler ne
-    izvršava skripte. Ostali tekst menja odgovarajući ``prevodi_*.js``.
+    Crawler ne izvršava skripte, pa ceo početni HTML dolazi iz JSON prevoda.
+    ``engine.js`` posle preuzima dinamične delove.
     """
     prevod = PREVODI_STRANICE[jezik]
     kanonski = url_for("index" if jezik == "en" else "index_sr", _external=True)
@@ -460,11 +620,13 @@ def _prikazi_stranicu(jezik: str):
         "dashboard.html",
         maks_znakova=MAKS_ANALIZIRANIH_ZNAKOVA,
         stranica=prevod,
+        prevedi=ucitaj_prevod(jezik),
         kanonski=kanonski,
         alternative=alternative,
         og_slika=og_slika,
         strukturirani_podaci=strukturirani_podaci,
         skupovi_podaci=skupovi_podaci,
+        demo_podaci=_demo_primeri(jezik),
         naslovi_jezika={
             "en": PREVODI_STRANICE["en"]["naslov"],
             "sr": PREVODI_STRANICE["sr"]["naslov"],
@@ -500,46 +662,7 @@ def analiziraj():
     if not tekst_emaila:
         return jsonify({"greska": "Tekst emaila je prazan."}), 400
 
-    skraceno = len(tekst_emaila) > MAKS_ANALIZIRANIH_ZNAKOVA
-    analizirani_tekst = tekst_emaila[:MAKS_ANALIZIRANIH_ZNAKOVA]
-
-    ulazi = analiziraj_email(analizirani_tekst, nacin_recnik=nacin_recnika)
-
-    # Mreža dobija iste četiri karakteristike i vraća samo peti ulaz. Ako
-    # model ne postoji ili ne odgovara rečniku, vrednost je neutralna 50 i
-    # sistem se ponaša kao čist fazi sistem.
-    nn_pouzdanje = pouzdanje_nn(ulazi, ulazi.get("recnik", nacin_recnika))
-
-    rezultat_fis = pokreni_fis(
-        ulazi["kljucne_reci"],
-        ulazi["broj_linkova"],
-        ulazi["caps_procenat"],
-        ulazi["interpunkcija"],
-        nn_pouzdanje,
-    )
-
-    rezultat = {
-        # Vidljivi tekst se šalje samo u objasnjenje.tekst; duplo slanje celog
-        # teksta je na ulazu od 10.000 znakova pravilo odgovor većim za ~10 KB.
-        "skraceno":      skraceno,
-        "recnik":        ulazi.get("recnik", nacin_recnika),
-        "kljucne_reci":  ulazi["kljucne_reci"],
-        "broj_linkova":  ulazi["broj_linkova"],
-        "caps_procenat": ulazi["caps_procenat"],
-        "interpunkcija": ulazi["interpunkcija"],
-        "nn_pouzdanje":  round(nn_pouzdanje, 2),
-        "spam_score":    round(rezultat_fis["spam_score"], 2),
-        "kategorija":    rezultat_fis["kategorija"],
-        "objasnjenje": {
-            "tekst":           ulazi.get("vidljivi_tekst", ""),
-            "pokrivene_reci":  ulazi.get("pokrivene_reci", []),
-            "oznake":          ulazi.get("oznake", []),
-            "aktivna_pravila": rezultat_fis.get("aktivna_pravila", []),
-            "ulazi":           rezultat_fis.get("ulazi", {}),
-        },
-    }
-
-    return jsonify(rezultat)
+    return jsonify(_analiziraj_tekst(tekst_emaila, nacin_recnika))
 
 
 if __name__ == "__main__":

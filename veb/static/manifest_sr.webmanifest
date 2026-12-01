@@ -1,8 +1,11 @@
 {
   "name": "Fuzzy Guard",
   "short_name": "Fuzzy Guard",
-  "description": "Interpretable spam scoring with a Mamdani fuzzy system and a small neural network.",
-  "start_url": "/",
+  "description": "Objašnjiva ocena spama pomoću Mamdani fazi sistema i male neuronske mreže.",
+  "lang": "sr",
+  "dir": "ltr",
+  "start_url": "/sr/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#060607",
   "theme_color": "#060607",

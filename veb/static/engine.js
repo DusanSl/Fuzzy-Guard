@@ -22,9 +22,38 @@ let trenutniPogled = 'zasto';
 let istorija = [];
 let analizaUToku = false;
 
+// Formatiranje zavisi od jezika, a ne može da stoji u JSON prevodu. Drži se
+// ovde, pa je i ono na jednom mestu za oba jezika.
+const FORMATIRANJE = {
+    en: {
+        znakoviOdnos: (upotrebljeno, maks) => `${upotrebljeno} of ${maks} characters`,
+        metaRec: broj => broj === 1 ? 'keyword' : 'keywords',
+        metaLink: broj => broj === 1 ? 'link' : 'links'
+    },
+    sr: {
+        znakoviOdnos: (upotrebljeno, maks) => `${upotrebljeno} od ${maks} znakova`,
+        metaRec: broj => broj === 1 ? 'reč' : 'reči',
+        metaLink: broj => {
+            // Srpski menja oblik po zadnjoj cifri, osim za 11-14.
+            const zadnjeDve = Math.abs(broj) % 100;
+            const zadnja = zadnjeDve % 10;
+            if (zadnjeDve === 1 || (zadnja === 1 && zadnjeDve !== 11)) return 'link';
+            if (zadnja >= 2 && zadnja <= 4 && (zadnjeDve < 12 || zadnjeDve > 14)) return 'linka';
+            return 'linkova';
+        }
+    }
+};
+
+let keširanaOsnova = null;
+let keširanSpoj = null;
+
 function t() {
     const paket = window.prevodi || {};
-    return paket[jezik] || paket.en || {};
+    const osnova = paket[jezik] || paket.en || {};
+    if (keširanaOsnova === osnova && keširanSpoj) return keširanSpoj;
+    keširanaOsnova = osnova;
+    keširanSpoj = Object.assign({}, osnova, FORMATIRANJE[jezik] || FORMATIRANJE.en);
+    return keširanSpoj;
 }
 
 function pobjegni(tekst) {
@@ -106,7 +135,8 @@ function formatirajDva(vrednost) {
 }
 
 function formatirajCeoBroj(vrednost) {
-    return new Intl.NumberFormat('en-US').format(vrednost);
+    // Srpski razdvaja hiljade tačkom, engleski zapetom.
+    return new Intl.NumberFormat(jezik === 'sr' ? 'sr-RS' : 'en-US').format(vrednost);
 }
 
 function granicaZnakova() {
@@ -158,47 +188,6 @@ async function ucitajSkupove() {
     return skupoviUcitani;
 }
 
-/* ---------- sample messages -------------------------------------- */
-
-const UZORCI = {
-    legitiman: [
-        {
-            posaljilac: 'Mina Petrović',
-            tema: 'Re: sync tomorrow',
-            tekst: 'Hi, just wanted to confirm our meeting tomorrow at 3pm. Let me know if that works for you.'
-        },
-        {
-            posaljilac: 'Marko Jovanović',
-            tema: 'Sastanak sutra',
-            tekst: 'Zdravo, potvrđujem sastanak sutra u 15 časova. Vidimo se u kancelariji.'
-        }
-    ],
-    sumnjiv: [
-        {
-            posaljilac: 'Dostava',
-            tema: 'Vaš paket čeka',
-            tekst: 'Poštovani, vaš paket čeka na preuzimanju. Proverite adresu dostave na http://posta-dostava.net ili http://status-paketa.com kako bi isporuka bila završena.'
-        },
-        {
-            posaljilac: 'Dear sir',
-            tema: 'Mortgage settlement',
-            tekst: 'Dear sir, regarding your mortgage, kindly review the attached settlement.'
-        }
-    ],
-    prevara: [
-        {
-            posaljilac: 'Account Security',
-            tema: 'Action required: your account will be closed',
-            tekst: 'URGENT: Your account will be CLOSED unless you ACT NOW! Click http://scam-alert.net to prevent your account from being CLOSED. Verify your details today.'
-        },
-        {
-            posaljilac: 'Nagradna igra',
-            tema: 'Čestitamo, osvojili ste!',
-            tekst: 'Čestitamo! Osvojili ste besplatnu nagradu. Kliknite ovde da preuzmete nagradu.'
-        }
-    ]
-};
-
 /* ---------- fuzzy math ------------------------------------------- */
 
 function trimf(x, a, b, c) {
@@ -224,6 +213,7 @@ const UZORAK_LINKA = /\b(?:https?:\/\/|hxxps?:\/\/|www\.)[^\s<>"']+/gi;
 const UZORAK_CAPS = /\b[A-ZČĆŠŽĐ]{3,}\b/g;
 const UZORAK_INTERPUNKCIJA = /[!?]+/g;
 const UZORAK_RAZMAKA = /\s/;
+
 async function izracunajRezultat(tekst) {
     await ucitajSkupove();
 
@@ -238,45 +228,21 @@ async function izracunajRezultat(tekst) {
         throw new Error(podaci.greska || t().greskaMreza);
     }
 
+    return obradiOdgovor(tekst, podaci);
+}
+
+// Pretvara JSON odgovor u oblik koji crta interfejs. Isti put koriste mrežni
+// zahtev i ugrađeni demo, pa se prikaz ne može razići.
+function obradiOdgovor(tekst, podaci) {
     const objasnjenje = podaci.objasnjenje || {};
     const ulazi = objasnjenje.ulazi || {};
 
-    const MAPA_SKUPOVA = {
-        kljucne_reci: {
-            zanemarljive: 'kljucne_zanemarljive',
-            zastupljene: 'kljucne_zastupljene',
-            dominantne: 'kljucne_dominantne'
-        },
-        broj_linkova: {
-            minimalni: 'linkovi_minimalni',
-            umereni: 'linkovi_umereni',
-            brojni: 'linkovi_brojni'
-        },
-        caps_procenat: {
-            uobicajen: 'caps_uobicajen',
-            poviseni: 'caps_poviseni',
-            blago: 'caps_blago_povisen',
-            agresivan: 'caps_agresivan'
-        },
-        interpunkcija: {
-            retka: 'interpunkcija_retka',
-            blago: 'interpunkcija_blago',
-            umerena: 'interpunkcija_umerena',
-            agresivna: 'interpunkcija_agresivna'
-        },
-        nn_pouzdanje: {
-            iskljucuje_spam: 'nn_iskljucuje_spam',
-            sumnja_na_spam: 'nn_sumnja_na_spam',
-            potvrdjuje_spam: 'nn_potvrdjuje_spam'
-        }
-    };
-
+    // Ključevi pripadnosti su puna imena skupova, ista kao u /skupovi.
     const mu = {};
     Object.keys(ulazi).forEach(kljuc => {
-        const mapa = MAPA_SKUPOVA[kljuc] || {};
         mu[kljuc] = {};
         Object.keys(ulazi[kljuc].pripadnosti || {}).forEach(ime => {
-            mu[kljuc][mapa[ime] || ime] = ulazi[kljuc].pripadnosti[ime];
+            mu[kljuc][ime] = ulazi[kljuc].pripadnosti[ime];
         });
     });
 
@@ -302,6 +268,7 @@ async function izracunajRezultat(tekst) {
     return {
         tekst,
         skraceno: !!podaci.skraceno,
+        prekratko: !!podaci.prekratak_tekst,
         recnik: podaci.recnik || null,
         vidljivi: objasnjenje.tekst || tekst,
         vrednosti,
@@ -461,6 +428,8 @@ function prikaziRezultat(rezultat, opcije) {
         document.getElementById('skraceno').textContent =
             t().skraceno.replace('{maks}', formatirajCeoBroj(granicaZnakova()));
     }
+
+    document.getElementById('prekratko').hidden = !rezultat.prekratko;
 
     nacrtajSpektar(document.getElementById('spektar'), rezultat.skor);
     const dominantni = skupSaNajvecomPripadnoscu(rezultat.skor);
@@ -731,7 +700,7 @@ function renderIstorija() {
                 <span class="istorija-pregled">${pobjegni(pregled)}</span>
                 <span class="istorija-meta">${pobjegni(meta)}</span>
             </span>
-            <span class="istorija-skore">${formatirajJedan(rezultat.skor)}%</span>
+            <span class="istorija-skore">${formatirajJedan(rezultat.skor)}</span>
             <span class="istorija-vreme">${pobjegni(relativnoVreme(stavka.vreme))}</span>
         </button>`;
     }).join('');
@@ -807,6 +776,7 @@ function vratiPraznoStanje() {
     document.getElementById('status').hidden = true;
     document.getElementById('kopiraj-dugme').hidden = true;
     document.getElementById('skraceno').hidden = true;
+    document.getElementById('prekratko').hidden = true;
     renderIstorija();
 }
 
@@ -921,7 +891,7 @@ async function kopirajRezultat() {
     const recnik = t();
     const linije = [
         'Fuzzy Guard',
-        `${recnik.procena}: ${formatirajJedan(rezultat.skor)}% (${recnik.kategorije[rezultat.kategorija]})`,
+        `${recnik.procena}: ${formatirajJedan(rezultat.skor)} (${recnik.kategorije[rezultat.kategorija]})`,
         `${recnik.signali.kljucne_reci}: ${formatirajBroj(rezultat.vrednosti.kljucne_reci)}/10 | ` +
         `${recnik.signali.broj_linkova}: ${rezultat.vrednosti.broj_linkova}/10 | ` +
         `${recnik.signali.caps_procenat}: ${formatirajBroj(rezultat.vrednosti.caps_procenat)}% | ` +
@@ -1053,7 +1023,7 @@ function ucitajPrevod(nacin) {
 
     return new Promise((resolve, reject) => {
         const skripta = document.createElement('script');
-        skripta.src = `/static/prevodi_${nacin}.js` + (verzija ? `?v=${verzija}` : '');
+        skripta.src = `/prevodi/${nacin}.js` + (verzija ? `?v=${verzija}` : '');
         skripta.onload = () => resolve();
         skripta.onerror = () => reject(new Error('prevod'));
         document.head.appendChild(skripta);
@@ -1193,28 +1163,37 @@ async function inicijalizuj() {
     poveziDogadjaje();
     primeniJezik();
 
-    const uzorakLegitiman = UZORCI.legitiman[0];
-    const uzorakSumnjiv = UZORCI.sumnjiv[0];
-    const uzorakPrevara = UZORCI.prevara[0];
+    // Demo dolazi sa servera, već izračunat iz primera iz ``primeri.txt``.
+    // Prvo učitavanje zato ne šalje tri dodatna POST zahteva.
+    const demo = demoPrimeri();
+    const uzorakPrevara = demo.prevara;
+    if (!uzorakPrevara) return;
 
+    const redosled = ['prevara', 'sumnjiv', 'legitiman'].filter(oznaka => demo[oznaka]);
+    istorija = redosled.map(oznaka => {
+        const primer = demo[oznaka];
+        return {
+            tekst: primer.tekst,
+            posaljilac: primer.posaljilac,
+            tema: primer.tema,
+            rezultat: obradiOdgovor(primer.tekst, primer.rezultat),
+            // Demo se izračunava pri svakom učitavanju stranice, pa je vreme
+            // tačno "sada". Ranije su prikazani izmišljeni pomaci.
+            vreme: Date.now()
+        };
+    });
+
+    popuniPolja(uzorakPrevara);
+    prikaziRezultat(istorija[0].rezultat, { animiraj: false });
+}
+
+function demoPrimeri() {
+    const element = document.getElementById('podaci-demo');
+    if (!element) return {};
     try {
-        const [rezultatLegitiman, rezultatSumnjiv, rezultatPrevara] = await Promise.all([
-            izracunajRezultat(uzorakLegitiman.tekst),
-            izracunajRezultat(uzorakSumnjiv.tekst),
-            izracunajRezultat(uzorakPrevara.tekst)
-        ]);
-
-        istorija = [
-            { tekst: uzorakPrevara.tekst, posaljilac: uzorakPrevara.posaljilac, tema: uzorakPrevara.tema, rezultat: rezultatPrevara, vreme: Date.now() },
-            { tekst: uzorakSumnjiv.tekst, posaljilac: uzorakSumnjiv.posaljilac, tema: uzorakSumnjiv.tema, rezultat: rezultatSumnjiv, vreme: Date.now() - 9 * 60000 },
-            { tekst: uzorakLegitiman.tekst, posaljilac: uzorakLegitiman.posaljilac, tema: uzorakLegitiman.tema, rezultat: rezultatLegitiman, vreme: Date.now() - 24 * 60000 }
-        ];
-
-        popuniPolja(uzorakPrevara);
-        prikaziRezultat(rezultatPrevara, { animiraj: false });
+        return JSON.parse(element.textContent) || {};
     } catch (greska) {
-        popuniPolja(uzorakPrevara);
-        vratiPraznoStanje();
+        return {};
     }
 }
 
