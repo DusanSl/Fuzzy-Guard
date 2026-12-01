@@ -36,6 +36,9 @@
     --senka: 0 22px 60px -34px rgba(0, 0, 0, 0.9);
     --traka: rgba(6, 6, 7, 0.72);
     --upustvo: rgba(255, 255, 255, 0.035);
+    /* Oznaka velikih slova u pregledu teksta. Na tamnoj pozadini bela boja
+       mora da bude gušća nego crna na svetloj, inače se oznaka ne vidi. */
+    --oznaka-caps: color-mix(in srgb, var(--tekst) 22%, transparent);
 }
 
 [data-theme="light"] {
@@ -61,6 +64,7 @@
     --spam: #d70015;
     --link: #0066cc;
     --ljubicasta: #8944ab;
+    --oznaka-caps: color-mix(in srgb, var(--tekst) 14%, transparent);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -1029,7 +1033,7 @@ button:disabled { cursor: progress; }
 }
 
 .obj-mark--caps {
-    background: color-mix(in srgb, var(--tekst) 8%, transparent);
+    background: var(--oznaka-caps);
 }
 
 .obj-mark--interpunkcija {
@@ -1061,7 +1065,7 @@ button:disabled { cursor: progress; }
 }
 
 .legenda-uzorak--keyword { border-bottom: 2px solid var(--fokus); }
-.legenda-uzorak--caps { background: color-mix(in srgb, var(--tekst) 9%, transparent); }
+.legenda-uzorak--caps { background: var(--oznaka-caps); }
 .legenda-uzorak--link { height: 3px; background: var(--fokus); }
 .legenda-uzorak--interpunkcija {
     height: 2px;
