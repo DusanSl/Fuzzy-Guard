@@ -82,7 +82,10 @@ _UZORAK_HREF = re.compile(r"(?i)href\s*=\s*[\"']([^\"']+)[\"']")
 # teksta za svaku poziciju. Sa ``[^>]*`` je 10.000 znakova "<script>" trošilo
 # preko sekunde procesora po zahtevu, a ``/analiziraj`` je javni endpoint.
 _UZORAK_SKRIPT_OTVARANJE = re.compile(r"(?i)<(script|style)\b[^<>]*>")
-_UZORAK_TAG = re.compile(r"(?s)<[^<>]*>")
+# Oznaka mora da počne slovom posle "<" ili "</". Bez toga bi poređenje
+# "Price < 100 EUR and quantity > 5" izgledalo kao oznaka i ceo komad teksta
+# bi nestao iz analize.
+_UZORAK_TAG = re.compile(r"(?s)</?[A-Za-z][^<>]*>")
 _UZORAK_PREKIDA = re.compile(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>|</h[1-6]>")
 _UZORAK_CAPS = re.compile(r"\b[A-Z\u010c\u0106\u0160\u017d\u0110]{3,}\b")
 _UZORAK_INTERPUNKCIJA = re.compile(r"[!?]+")
@@ -123,10 +126,19 @@ def _ukloni_skriptove(tekst: str) -> str:
 
 
 def _ocisti_html(tekst: str) -> str:
-    """Dekodira entitete i uklanja HTML, ostavljajući vidljivi tekst."""
-    tekst = html.unescape(tekst)
+    """Uklanja HTML i vraća vidljivi tekst.
+
+    Redosled je bitan. Oznake se uklanjaju pre dekodiranja entiteta, pa
+    poređenje sa ``<`` i ``>`` ostaje u tekstu. Posle dekodiranja se prolaz
+    ponavlja, jer entitet može da sakrije oznaku (``&lt;b&gt;``). Bez drugog
+    prolaza bi takva oznaka ostala u tekstu i kvarno uticala na brojanje
+    interpunkcije i velikih slova.
+    """
     tekst = _ukloni_skriptove(tekst)
     tekst = _UZORAK_PREKIDA.sub(" ", tekst)
+    tekst = _UZORAK_TAG.sub(" ", tekst)
+    tekst = html.unescape(tekst)
+    tekst = _ukloni_skriptove(tekst)
     tekst = _UZORAK_TAG.sub(" ", tekst)
     return re.sub(r"\s+", " ", tekst).strip()
 
@@ -339,16 +351,33 @@ def _izdvoji_metapodatke(linije: list) -> tuple:
     return posaljilac, tema, kategorija, "\n".join(ostatak).strip()
 
 
-def _ucitaj_primere(jezik: str = "en") -> list:
-    if not PUTANJA_PRIMERI.exists():
-        return []
+_KEŠ_PRIMERA = {}
 
+
+def _ucitaj_primere() -> dict:
+    """Vraća ``{"en": [...], "sr": [...]}`` i kešira rezultat po mtime-u.
+
+    Parsiranje ``primeri.txt`` je čitanje celog fajla i deljenje na blokove.
+    Endpoint ``/primeri-svi`` je javni, pa bez keša svaki zahtev plaća taj rad.
+    """
+    if not PUTANJA_PRIMERI.exists():
+        return {"en": [], "sr": []}
+
+    try:
+        vreme = PUTANJA_PRIMERI.stat().st_mtime
+    except OSError:
+        _KEŠ_PRIMERA.clear()
+        return {"en": [], "sr": []}
+
+    keširan = _KEŠ_PRIMERA.get("sve")
+    if keširan and keširan[0] == vreme:
+        return keširan[1]
+
+    primeri_en = []
+    primeri_sr = []
     try:
         sadrzaj = PUTANJA_PRIMERI.read_text(encoding="utf-8")
         blokovi = [b.strip() for b in sadrzaj.split("---") if b.strip()]
-
-        primeri_en = []
-        primeri_sr = []
 
         for blok in blokovi:
             linije = blok.split("\n")
@@ -371,11 +400,13 @@ def _ucitaj_primere(jezik: str = "en") -> list:
                 primeri_en.append(zapis)
             elif tag.startswith("[sr]"):
                 primeri_sr.append(zapis)
-
-        return primeri_sr if jezik == "sr" else primeri_en
     except Exception:
-        return []
+        return {"en": [], "sr": []}
+
+    podaci = {"en": primeri_en, "sr": primeri_sr}
+    _KEŠ_PRIMERA["sve"] = (vreme, podaci)
+    return podaci
 
 
 def ucitaj_sve_primere(jezik: str = "en") -> list:
-    return _ucitaj_primere(jezik)
+    return _ucitaj_primere().get(jezik, [])

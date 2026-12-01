@@ -13,14 +13,48 @@ function sacuvajLokalno(kljuc, vrednost) {
 const smanjenoKretanje = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const jeMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-let jezik = ucitajLokalno('fg-prototip-jezik', 'en');
+// Jezik dolazi iz putanje: / je engleski, /sr/ je srpski. URL je jedini izvor
+// istine, pa se prikaz, <html lang>, canonical i hreflang ne mogu razići.
+let jezik = document.documentElement.dataset.jezik === 'sr' ? 'sr' : 'en';
 let tema = ucitajLokalno('fg-prototip-tema-v2', 'dark');
 let trenutniRezultat = null;
 let trenutniPogled = 'zasto';
 let istorija = [];
 let analizaUToku = false;
 
-function t() { return prevodi[jezik] || prevodi.en; }
+// Formatiranje zavisi od jezika, a ne može da stoji u JSON prevodu. Drži se
+// ovde, pa je i ono na jednom mestu za oba jezika.
+const FORMATIRANJE = {
+    en: {
+        znakoviOdnos: (upotrebljeno, maks) => `${upotrebljeno} of ${maks} characters`,
+        metaRec: broj => broj === 1 ? 'keyword' : 'keywords',
+        metaLink: broj => broj === 1 ? 'link' : 'links'
+    },
+    sr: {
+        znakoviOdnos: (upotrebljeno, maks) => `${upotrebljeno} od ${maks} znakova`,
+        metaRec: broj => broj === 1 ? 'reč' : 'reči',
+        metaLink: broj => {
+            // Srpski menja oblik po zadnjoj cifri, osim za 11-14.
+            const zadnjeDve = Math.abs(broj) % 100;
+            const zadnja = zadnjeDve % 10;
+            if (zadnjeDve === 1 || (zadnja === 1 && zadnjeDve !== 11)) return 'link';
+            if (zadnja >= 2 && zadnja <= 4 && (zadnjeDve < 12 || zadnjeDve > 14)) return 'linka';
+            return 'linkova';
+        }
+    }
+};
+
+let keširanaOsnova = null;
+let keširanSpoj = null;
+
+function t() {
+    const paket = window.prevodi || {};
+    const osnova = paket[jezik] || paket.en || {};
+    if (keširanaOsnova === osnova && keširanSpoj) return keširanSpoj;
+    keširanaOsnova = osnova;
+    keširanSpoj = Object.assign({}, osnova, FORMATIRANJE[jezik] || FORMATIRANJE.en);
+    return keširanSpoj;
+}
 
 function pobjegni(tekst) {
     return String(tekst == null ? '' : tekst)
@@ -68,6 +102,21 @@ function bojaKategorije(kategorija) {
     return 'var(--legit)';
 }
 
+function klasaKategorije(kategorija) {
+    if (kategorija === 'SPAM') return 'spam';
+    if (kategorija === 'SUMNJIVO') return 'sumnjivo';
+    return 'legitiman';
+}
+
+// Širina ide preko CSSOM-a, ne kroz style atribut u HTML-u. CSP zato može da
+// ostane bez 'unsafe-inline' za stilove.
+function postaviSirine(koren) {
+    if (!koren) return;
+    koren.querySelectorAll('[data-sirina]').forEach(traka => {
+        traka.style.width = `${traka.dataset.sirina}%`;
+    });
+}
+
 function formatirajBroj(vrednost) {
     const zaokruzeno = Math.round(vrednost * 10) / 10;
     return Number.isInteger(zaokruzeno) ? String(zaokruzeno) : zaokruzeno.toFixed(1).replace('.', jezik === 'sr' ? ',' : '.');
@@ -86,7 +135,8 @@ function formatirajDva(vrednost) {
 }
 
 function formatirajCeoBroj(vrednost) {
-    return new Intl.NumberFormat('en-US').format(vrednost);
+    // Srpski razdvaja hiljade tačkom, engleski zapetom.
+    return new Intl.NumberFormat(jezik === 'sr' ? 'sr-RS' : 'en-US').format(vrednost);
 }
 
 function granicaZnakova() {
@@ -94,14 +144,33 @@ function granicaZnakova() {
     const granica = polje ? Number(polje.dataset.maksZnakova) : NaN;
     return Number.isFinite(granica) && granica > 0 ? granica : 10000;
 }
-/* ---------- fuzzy sets (loaded from /skupovi) -------------------- */
+/* ---------- fuzzy sets (inlined into the page) -------------------- */
 
 let SKUPOVI_ULAZA = {};
 let SKUPOVI_IZLAZA = [];
 let skupoviUcitani = null;
 
+function skupoviIzStranice() {
+    const element = document.getElementById('podaci-skupova');
+    if (!element) return null;
+    try {
+        return JSON.parse(element.textContent);
+    } catch (greska) {
+        return null;
+    }
+}
+
 async function ucitajSkupove() {
     if (skupoviUcitani) return skupoviUcitani;
+
+    const ucitano = skupoviIzStranice();
+    if (ucitano) {
+        SKUPOVI_ULAZA = ucitano.ulazi || {};
+        SKUPOVI_IZLAZA = ucitano.izlazi || ucitano.skupovi || [];
+        skupoviUcitani = Promise.resolve(ucitano);
+        return skupoviUcitani;
+    }
+
     skupoviUcitani = fetch('/skupovi')
         .then(odgovor => {
             if (!odgovor.ok) throw new Error('skupovi');
@@ -118,47 +187,6 @@ async function ucitajSkupove() {
         });
     return skupoviUcitani;
 }
-
-/* ---------- sample messages -------------------------------------- */
-
-const UZORCI = {
-    legitiman: [
-        {
-            posaljilac: 'Mina Petrović',
-            tema: 'Re: sync tomorrow',
-            tekst: 'Hi, just wanted to confirm our meeting tomorrow at 3pm. Let me know if that works for you.'
-        },
-        {
-            posaljilac: 'Marko Jovanović',
-            tema: 'Sastanak sutra',
-            tekst: 'Zdravo, potvrđujem sastanak sutra u 15 časova. Vidimo se u kancelariji.'
-        }
-    ],
-    sumnjiv: [
-        {
-            posaljilac: 'Dostava',
-            tema: 'Vaš paket čeka',
-            tekst: 'Poštovani, vaš paket čeka na preuzimanju. Proverite adresu dostave na http://posta-dostava.net ili http://status-paketa.com kako bi isporuka bila završena.'
-        },
-        {
-            posaljilac: 'Dear sir',
-            tema: 'Mortgage settlement',
-            tekst: 'Dear sir, regarding your mortgage, kindly review the attached settlement.'
-        }
-    ],
-    prevara: [
-        {
-            posaljilac: 'Account Security',
-            tema: 'Action required: your account will be closed',
-            tekst: 'URGENT: Your account will be CLOSED unless you ACT NOW! Click http://scam-alert.net to prevent your account from being CLOSED. Verify your details today.'
-        },
-        {
-            posaljilac: 'Nagradna igra',
-            tema: 'Čestitamo, osvojili ste!',
-            tekst: 'Čestitamo! Osvojili ste besplatnu nagradu. Kliknite ovde da preuzmete nagradu.'
-        }
-    ]
-};
 
 /* ---------- fuzzy math ------------------------------------------- */
 
@@ -185,6 +213,7 @@ const UZORAK_LINKA = /\b(?:https?:\/\/|hxxps?:\/\/|www\.)[^\s<>"']+/gi;
 const UZORAK_CAPS = /\b[A-ZČĆŠŽĐ]{3,}\b/g;
 const UZORAK_INTERPUNKCIJA = /[!?]+/g;
 const UZORAK_RAZMAKA = /\s/;
+
 async function izracunajRezultat(tekst) {
     await ucitajSkupove();
 
@@ -199,45 +228,21 @@ async function izracunajRezultat(tekst) {
         throw new Error(podaci.greska || t().greskaMreza);
     }
 
+    return obradiOdgovor(tekst, podaci);
+}
+
+// Pretvara JSON odgovor u oblik koji crta interfejs. Isti put koriste mrežni
+// zahtev i ugrađeni demo, pa se prikaz ne može razići.
+function obradiOdgovor(tekst, podaci) {
     const objasnjenje = podaci.objasnjenje || {};
     const ulazi = objasnjenje.ulazi || {};
 
-    const MAPA_SKUPOVA = {
-        kljucne_reci: {
-            zanemarljive: 'kljucne_zanemarljive',
-            zastupljene: 'kljucne_zastupljene',
-            dominantne: 'kljucne_dominantne'
-        },
-        broj_linkova: {
-            minimalni: 'linkovi_minimalni',
-            umereni: 'linkovi_umereni',
-            brojni: 'linkovi_brojni'
-        },
-        caps_procenat: {
-            uobicajen: 'caps_uobicajen',
-            poviseni: 'caps_poviseni',
-            blago: 'caps_blago_povisen',
-            agresivan: 'caps_agresivan'
-        },
-        interpunkcija: {
-            retka: 'interpunkcija_retka',
-            blago: 'interpunkcija_blago',
-            umerena: 'interpunkcija_umerena',
-            agresivna: 'interpunkcija_agresivna'
-        },
-        nn_pouzdanje: {
-            iskljucuje_spam: 'nn_iskljucuje_spam',
-            sumnja_na_spam: 'nn_sumnja_na_spam',
-            potvrdjuje_spam: 'nn_potvrdjuje_spam'
-        }
-    };
-
+    // Ključevi pripadnosti su puna imena skupova, ista kao u /skupovi.
     const mu = {};
     Object.keys(ulazi).forEach(kljuc => {
-        const mapa = MAPA_SKUPOVA[kljuc] || {};
         mu[kljuc] = {};
         Object.keys(ulazi[kljuc].pripadnosti || {}).forEach(ime => {
-            mu[kljuc][mapa[ime] || ime] = ulazi[kljuc].pripadnosti[ime];
+            mu[kljuc][ime] = ulazi[kljuc].pripadnosti[ime];
         });
     });
 
@@ -263,6 +268,7 @@ async function izracunajRezultat(tekst) {
     return {
         tekst,
         skraceno: !!podaci.skraceno,
+        prekratko: !!podaci.prekratak_tekst,
         recnik: podaci.recnik || null,
         vidljivi: objasnjenje.tekst || tekst,
         vrednosti,
@@ -423,6 +429,8 @@ function prikaziRezultat(rezultat, opcije) {
             t().skraceno.replace('{maks}', formatirajCeoBroj(granicaZnakova()));
     }
 
+    document.getElementById('prekratko').hidden = !rezultat.prekratko;
+
     nacrtajSpektar(document.getElementById('spektar'), rezultat.skor);
     const dominantni = skupSaNajvecomPripadnoscu(rezultat.skor);
     const stepen = pripadnost(dominantni.tip, dominantni.params, rezultat.skor);
@@ -453,9 +461,11 @@ function renderSignali(rezultat) {
                 <span class="signal-skup">${pobjegni(t().skupovi[dominantan.ime] || dominantan.ime)} <b>${pobjegni(formatirajDva(dominantaMu))}</b></span>
             </div>
             <div class="signal-vrednost"><b>${pobjegni(formatirajBroj(vrednost))}</b><span>${pobjegni(t().jedinice[kljuc])}</span></div>
-            <div class="signal-traka" style="--boja: ${bojaKategorije(dominantan.kategorija)}"><i style="width:${sirina}%"></i></div>
+            <div class="signal-traka signal-traka--${klasaKategorije(dominantan.kategorija)}"><i data-sirina="${sirina}"></i></div>
         </div>`;
     }).join('');
+
+    postaviSirine(document.getElementById('signali'));
 }
 
 /* ---------- explanation panels ----------------------------------- */
@@ -471,6 +481,7 @@ function renderPogled() {
     } else {
         kontejner.innerHTML = napraviZasto(trenutniRezultat);
     }
+    postaviSirine(kontejner);
 
     document.querySelectorAll('[data-pogled]').forEach(dugme => {
         const aktivan = dugme.dataset.pogled === trenutniPogled;
@@ -501,7 +512,7 @@ function napraviZasto(rezultat) {
         }).join('') + '</div>');
     }
 
-    elementi.push(`<div class="pogled-naslov-red" style="margin-top:13px"><p class="pogled-naslov">${pobjegni(t().prepoznate)}</p>${pomoc('tezine', t().pomocTezineNaslov, t().pomocTezine)}</div>`);
+    elementi.push(`<div class="pogled-naslov-red pogled-naslov-red--odmaknut"><p class="pogled-naslov">${pobjegni(t().prepoznate)}</p>${pomoc('tezine', t().pomocTezineNaslov, t().pomocTezine)}</div>`);
 
     if (rezultat.recnik) {
         const nazivRecnika = t()[rezultat.recnik] || rezultat.recnik;
@@ -640,21 +651,20 @@ function napraviPravila(rezultat) {
 
     const stavke = aktivna.map(pravilo => {
         const opis = (jezik === 'sr' ? pravilo.uslov_sr : pravilo.uslov_en) || '';
-        const boja = bojaKategorije(pravilo.kategorija);
-        return `<li class="pravilo" style="--boja: ${boja}">
+        return `<li class="pravilo pravilo--${klasaKategorije(pravilo.kategorija)}">
             <div class="pravilo-vrh">
                 <span class="pravilo-id">${pobjegni(pravilo.naziv)}</span>
                 <span class="pravilo-uslov">${pobjegni(opis)}</span>
             </div>
             <div class="pravilo-dno">
-                <div class="pravilo-traka"><i style="width:${Math.max(2, pravilo.jacina * 100)}%"></i></div>
+                <div class="pravilo-traka"><i data-sirina="${Math.max(2, pravilo.jacina * 100)}"></i></div>
                 <span class="pravilo-kat">${pobjegni(t().kategorije[pravilo.kategorija])}</span>
                 <span class="pravilo-jacina">${pobjegni(formatirajDva(pravilo.jacina))}</span>
             </div>
         </li>`;
     }).join('');
 
-    return naslov + `<ul class="pravila" style="list-style:none;margin:0;padding:0">${stavke}</ul>`;
+    return naslov + `<ul class="pravila">${stavke}</ul>`;
 }
 
 /* ---------- recent checks ---------------------------------------- */
@@ -677,7 +687,6 @@ function renderIstorija() {
     lista.innerHTML = istorija.map((stavka, indeks) => {
         const rezultat = stavka.rezultat;
         const kategorija = rezultat.kategorija;
-        const boja = bojaKategorije(kategorija);
         const aktivan = !!trenutniRezultat && stavka.tekst === trenutniRezultat.tekst;
         const brojReci = Math.round(rezultat.vrednosti.kljucne_reci);
         const brojLinkova = rezultat.vrednosti.broj_linkova;
@@ -685,13 +694,13 @@ function renderIstorija() {
         const meta = `${brojReci} ${t().metaRec(brojReci)} · ${brojLinkova} ${t().metaLink(brojLinkova)} · ${caps}% ${t().metaCaps}`;
         const pregled = stavka.tekst.replace(/\s+/g, ' ').slice(0, 100);
 
-        return `<button class="istorija-red" type="button" data-indeks="${indeks}" aria-current="${aktivan ? 'true' : 'false'}" style="--boja: ${boja}">
+        return `<button class="istorija-red istorija-red--${klasaKategorije(kategorija)}" type="button" data-indeks="${indeks}" aria-current="${aktivan ? 'true' : 'false'}">
             <span class="istorija-tacka"></span>
             <span class="istorija-tekst">
                 <span class="istorija-pregled">${pobjegni(pregled)}</span>
                 <span class="istorija-meta">${pobjegni(meta)}</span>
             </span>
-            <span class="istorija-skore">${formatirajJedan(rezultat.skor)}%</span>
+            <span class="istorija-skore">${formatirajJedan(rezultat.skor)}</span>
             <span class="istorija-vreme">${pobjegni(relativnoVreme(stavka.vreme))}</span>
         </button>`;
     }).join('');
@@ -767,6 +776,7 @@ function vratiPraznoStanje() {
     document.getElementById('status').hidden = true;
     document.getElementById('kopiraj-dugme').hidden = true;
     document.getElementById('skraceno').hidden = true;
+    document.getElementById('prekratko').hidden = true;
     renderIstorija();
 }
 
@@ -881,7 +891,7 @@ async function kopirajRezultat() {
     const recnik = t();
     const linije = [
         'Fuzzy Guard',
-        `${recnik.procena}: ${formatirajJedan(rezultat.skor)}% (${recnik.kategorije[rezultat.kategorija]})`,
+        `${recnik.procena}: ${formatirajJedan(rezultat.skor)} (${recnik.kategorije[rezultat.kategorija]})`,
         `${recnik.signali.kljucne_reci}: ${formatirajBroj(rezultat.vrednosti.kljucne_reci)}/10 | ` +
         `${recnik.signali.broj_linkova}: ${rezultat.vrednosti.broj_linkova}/10 | ` +
         `${recnik.signali.caps_procenat}: ${formatirajBroj(rezultat.vrednosti.caps_procenat)}% | ` +
@@ -933,6 +943,34 @@ function promeniTemu() {
     primeniTemu();
 }
 
+function azurirajMetapodatke() {
+    const podaci = document.documentElement.dataset;
+    const naslov = jezik === 'sr' ? podaci.naslovSr : podaci.naslovEn;
+    const opis = jezik === 'sr' ? podaci.opisSr : podaci.opisEn;
+
+    if (naslov) {
+        document.title = naslov;
+        const ogNaslov = document.querySelector('meta[property="og:title"]');
+        if (ogNaslov) ogNaslov.setAttribute('content', naslov);
+        const twitterNaslov = document.querySelector('meta[name="twitter:title"]');
+        if (twitterNaslov) twitterNaslov.setAttribute('content', naslov);
+    }
+    if (opis) {
+        const opisElement = document.querySelector('meta[name="description"]');
+        if (opisElement) opisElement.setAttribute('content', opis);
+        const ogOpis = document.querySelector('meta[property="og:description"]');
+        if (ogOpis) ogOpis.setAttribute('content', opis);
+    }
+
+    // Canonical i og:url prate jezik, da se URL i metapodaci ne raziđu posle
+    // promene u pregledaču.
+    const adresa = window.location.origin + (jezik === 'sr' ? '/sr/' : '/');
+    const kanonski = document.querySelector('link[rel="canonical"]');
+    if (kanonski) kanonski.setAttribute('href', adresa);
+    const ogUrl = document.querySelector('meta[property="og:url"]');
+    if (ogUrl) ogUrl.setAttribute('content', adresa);
+}
+
 function primeniJezik() {
     const recnik = t();
     document.documentElement.lang = jezik;
@@ -964,6 +1002,7 @@ function primeniJezik() {
     document.getElementById('precica').textContent = jeMac ? '⌘↵' : 'Ctrl ↵';
 
     primeniTemu();
+    azurirajMetapodatke();
 
     if (trenutniRezultat) {
         prikaziRezultat(trenutniRezultat, { animiraj: false });
@@ -974,9 +1013,45 @@ function primeniJezik() {
     azurirajBrojZnakova();
 }
 
-function promeniJezik() {
-    jezik = jezik === 'sr' ? 'en' : 'sr';
-    sacuvajLokalno('fg-prototip-jezik', jezik);
+/* Drugi jezik se učitava tek kada korisnik pređe na njega. Prvo učitavanje
+   zato šalje samo jedan prevod. */
+function ucitajPrevod(nacin) {
+    if (window.prevodi && window.prevodi[nacin]) return Promise.resolve();
+
+    const podaci = document.documentElement.dataset;
+    const verzija = nacin === 'sr' ? podaci.verzijaPrevodaSr : podaci.verzijaPrevodaEn;
+
+    return new Promise((resolve, reject) => {
+        const skripta = document.createElement('script');
+        skripta.src = `/prevodi/${nacin}.js` + (verzija ? `?v=${verzija}` : '');
+        skripta.onload = () => resolve();
+        skripta.onerror = () => reject(new Error('prevod'));
+        document.head.appendChild(skripta);
+    });
+}
+
+async function promeniJezik() {
+    const novi = jezik === 'sr' ? 'en' : 'sr';
+
+    try {
+        await ucitajPrevod(novi);
+    } catch (greska) {
+        prikaziGresku(t().greskaMreza);
+        return;
+    }
+
+    jezik = novi;
+    document.documentElement.dataset.jezik = jezik;
+
+    const putanja = jezik === 'sr' ? '/sr/' : '/';
+    if (window.location.pathname !== putanja) {
+        window.history.replaceState(
+            { jezik },
+            '',
+            putanja + window.location.search + window.location.hash
+        );
+    }
+
     primeniJezik();
 }
 
@@ -1088,28 +1163,37 @@ async function inicijalizuj() {
     poveziDogadjaje();
     primeniJezik();
 
-    const uzorakLegitiman = UZORCI.legitiman[0];
-    const uzorakSumnjiv = UZORCI.sumnjiv[0];
-    const uzorakPrevara = UZORCI.prevara[0];
+    // Demo dolazi sa servera, već izračunat iz primera iz ``primeri.txt``.
+    // Prvo učitavanje zato ne šalje tri dodatna POST zahteva.
+    const demo = demoPrimeri();
+    const uzorakPrevara = demo.prevara;
+    if (!uzorakPrevara) return;
 
+    const redosled = ['prevara', 'sumnjiv', 'legitiman'].filter(oznaka => demo[oznaka]);
+    istorija = redosled.map(oznaka => {
+        const primer = demo[oznaka];
+        return {
+            tekst: primer.tekst,
+            posaljilac: primer.posaljilac,
+            tema: primer.tema,
+            rezultat: obradiOdgovor(primer.tekst, primer.rezultat),
+            // Demo se izračunava pri svakom učitavanju stranice, pa je vreme
+            // tačno "sada". Ranije su prikazani izmišljeni pomaci.
+            vreme: Date.now()
+        };
+    });
+
+    popuniPolja(uzorakPrevara);
+    prikaziRezultat(istorija[0].rezultat, { animiraj: false });
+}
+
+function demoPrimeri() {
+    const element = document.getElementById('podaci-demo');
+    if (!element) return {};
     try {
-        const [rezultatLegitiman, rezultatSumnjiv, rezultatPrevara] = await Promise.all([
-            izracunajRezultat(uzorakLegitiman.tekst),
-            izracunajRezultat(uzorakSumnjiv.tekst),
-            izracunajRezultat(uzorakPrevara.tekst)
-        ]);
-
-        istorija = [
-            { tekst: uzorakPrevara.tekst, posaljilac: uzorakPrevara.posaljilac, tema: uzorakPrevara.tema, rezultat: rezultatPrevara, vreme: Date.now() },
-            { tekst: uzorakSumnjiv.tekst, posaljilac: uzorakSumnjiv.posaljilac, tema: uzorakSumnjiv.tema, rezultat: rezultatSumnjiv, vreme: Date.now() - 9 * 60000 },
-            { tekst: uzorakLegitiman.tekst, posaljilac: uzorakLegitiman.posaljilac, tema: uzorakLegitiman.tema, rezultat: rezultatLegitiman, vreme: Date.now() - 24 * 60000 }
-        ];
-
-        popuniPolja(uzorakPrevara);
-        prikaziRezultat(rezultatPrevara, { animiraj: false });
+        return JSON.parse(element.textContent) || {};
     } catch (greska) {
-        popuniPolja(uzorakPrevara);
-        vratiPraznoStanje();
+        return {};
     }
 }
 

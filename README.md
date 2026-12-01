@@ -84,16 +84,42 @@ The defuzzified `spam_score` (0-100%) is then interpreted linguistically: each o
 - Responses containing message text are marked `Cache-Control: no-store`.
 - The app sends security headers including CSP, `X-Content-Type-Options`,
   `X-Frame-Options`, `Permissions-Policy`, COOP and CORP. HSTS is added only on
-  HTTPS responses.
-- `/analiziraj` is rate-limited per client address (120 requests per 60 seconds
-  by default). Set `FUZZY_GUARD_GRANICA_ZAHTEVA` and
+  HTTPS responses. The CSP allows no inline scripts and no inline styles: the
+  script files set bar widths through the CSSOM, and colours come from classes.
+- `/analiziraj` and `/primeri-svi` are rate-limited per client address (120
+  requests per 60 seconds by default). Set `FUZZY_GUARD_GRANICA_ZAHTEVA` and
   `FUZZY_GUARD_PROZOR_ZAHTEVA` to change it.
 - The limiter uses `REMOTE_ADDR` and ignores `X-Forwarded-For` by default. If the
   app runs behind a reverse proxy, set `FUZZY_GUARD_PROXY_SLOJEVI` to the number
   of proxy layers, and only then trust the forwarded address. A wrong value
   either merges all visitors into one address or lets a client spoof its own.
+- The `Host` header is validated when `FUZZY_GUARD_DOMENI` is set, because it
+  becomes the canonical and Open Graph URL. Set it to the public domain and the
+  local addresses, for example
+  `FUZZY_GUARD_DOMENI=dusan86.pythonanywhere.com,127.0.0.1,localhost`.
 - Text responses are gzip-compressed when the client accepts it. Static files
-  keep their immutable cache, because the URL changes with each file version.
+  carry an immutable cache and a `?v=<mtime>` version, because the file name
+  changes with its content.
+
+## URLs, Languages and Search
+
+- `/` serves the English page. `/sr/` serves the same page with `lang="sr"` and
+  Serbian title, description and first heading. `/sr` redirects to `/sr/`.
+- Both pages declare `hreflang` for `en`, `sr` and `x-default`, and each has its
+  own `canonical` URL.
+- Switching the language in the interface keeps the page in place, loads the
+  other copy file, and rewrites the address with `replaceState`. The URL and the
+  visible language therefore never disagree.
+- The server sends `robots.txt`, `sitemap.xml` with both URLs and `lastmod`, a
+  1200×630 Open Graph card, and `WebApplication` structured data. Those two
+  crawler files are cacheable for one hour; pages that can contain email text
+  stay `no-store`.
+- The whole initial HTML is rendered on the server from
+  `veb/prevodi/<jezik>.json`. A crawler that does not run scripts therefore
+  reads Serbian text on `/sr/`, not English. `engine.js` then updates the
+  dynamic parts, and `/prevodi/<jezik>.js` serves the same JSON to the browser.
+- The web app manifest is per language: `/sr/` links a manifest with
+  `start_url: "/sr/"` and `lang: "sr"`.
 
 ## Project Structure
 
@@ -120,13 +146,16 @@ Fuzzy-Guard/
 │   ├── sr_spamassassin.tsv    # Serbian corpus (MT + synthetic spam fallback)
 │   └── SMSSpamCollection.tsv
 ├── veb/
+│   ├── prevodi/
+│   │   ├── en.json         # English UI copy (single source, also served as JS)
+│   │   └── sr.json         # Serbian UI copy
+│   ├── prevodi_interfejsa.py # Loads the JSON, serves it as /prevodi/<lang>.js
 │   ├── static/
-│   │   ├── fonts/
-│   │   │   └── MonaSansVF[wght,opsz].woff2
 │   │   ├── izgled.css      # Styling (Dark mode, responsive grid layout)
-│   │   ├── inicijalizacija.js  # Applies saved theme and language before first paint
-│   │   ├── prevodi.js      # English/Serbian UI copy
+│   │   ├── inicijalizacija.js  # Applies saved theme before first paint
 │   │   ├── engine.js       # Client-side logic: fetch calls, history rendering, explanations
+│   │   ├── manifest_en.webmanifest
+│   │   ├── manifest_sr.webmanifest
 │   │   └── ikona.svg       # Application logo
 │   └── sabloni/
 │       └── dashboard.html  # Main GUI markup (forms, history panel, results grid)
@@ -143,7 +172,6 @@ Fuzzy-Guard/
 ├── primeri.txt             # Pre-configured test emails (separated by '---')
 ├── run.bat                 # One-click Windows launcher
 ├── AGENTS.md               # Project conventions (naming, academic constraints)
-├── Procfile                # Deployment configuration (web: waitress-serve ... main:app)
 └── .gitignore
 ```
 
@@ -324,12 +352,11 @@ Analyzes an email's body text and returns the computed fuzzy attributes and clas
 
 ### `GET /primeri-svi?jezik=en|sr`
 
-Returns the sample emails for the given language, including `From`, `Subject` and `Category` metadata.
+Returns the sample emails for the given language, including `From`, `Subject` and `Category` metadata. The parsed file is cached and refreshed when `primeri.txt` changes, and the endpoint shares the request limit with `/analiziraj`.
 
 ### `GET /skupovi`
 
-Returns all input and output membership functions. The UI builds its spectrum
-from this endpoint, so the curves can never drift from the backend.
+Returns all input and output membership functions. The page embeds the same payload, so the spectrum cannot drift from the backend and the first render needs no extra request. The endpoint remains for API clients.
 
 ```json
 {
@@ -551,11 +578,27 @@ Dataset sources:
   Mamdani inference: if two inputs have the same membership in every set and
   activate the same rules with the same strength, the defuzzified output is
   identical by definition.
+- The score is rounded to two decimals **before** the category is derived. The
+  interface shows the same rounded value, so a displayed 73.07 can never carry
+  the `SUMNJIVO` label while the spam set owns 73.07.
 - Serbian coverage comes from a **hybrid machine-translated + synthetic** corpus,
   not a real Serbian benchmark. Translation preserves labels but not formatting,
   and the synthetic spam inflates the Serbian metrics.
 - SMS recall is near zero because the four text features are email-shaped. This
   is documented rather than hidden; a real SMS model would need SMS features.
+- **Cyrillic Serbian is not supported.** Both learned lexicons are Latin script.
+  A message written in Cyrillic gets no keyword hits, so only links, capitals
+  and punctuation move the score. The Serbian interface uses Latin script, and
+  the Serbian corpus is Latin, so this is a documented scope limit, not a bug.
+- Very short messages are marked with `prekratak_tekst: true`. The score is
+  still computed and shown, because nothing may replace the fuzzy pipeline, but
+  the interface adds a note that the text signals are not reliable at that
+  length. Three exclamation marks, for example, give a punctuation rate of
+  100 percent.
+- The built-in demo on page load uses the first example per category from
+  `primeri.txt` whose result matches its label, and the result is computed on
+  the server before the page is sent. The demo therefore cannot show a "spam"
+  sample in the suspicious band.
 - The manual dictionary was removed because generic words ("account", "update",
   "confirm") caused false positives. The old list remains only as the `legacy`
   evaluation baseline.
@@ -596,6 +639,21 @@ cd ~/fuzzy-guard && git pull
 ```
 
 followed by **Reload** on the Web tab.
+
+Set two environment variables on the Web tab:
+
+- `FUZZY_GUARD_DOMENI=dusan86.pythonanywhere.com` so `canonical`, Open Graph and
+  `sitemap.xml` use the real domain and not the request `Host` header.
+- `FUZZY_GUARD_PROXY_SLOJEVI=1` so the limiter sees the visitor address and HSTS
+  is sent. With `0`, every visitor shares one rate-limit bucket.
+
+The application logs a warning at startup when either value is missing.
+
+PythonAnywhere serves `/static/*` with its own static server, before Flask. It
+gzip-compresses those files and sends `Last-Modified`, but it does not send
+`Cache-Control` or `ETag`. The Flask cache headers and the `?v=<mtime>` query
+therefore apply only when Flask serves the file (local run, Docker). In
+production the browser uses heuristic freshness and revalidates the asset.
 
 `.github/dependabot.yml` opens weekly pull requests for Python packages and for
 GitHub Actions. Review every `scikit-learn` bump with care: the committed

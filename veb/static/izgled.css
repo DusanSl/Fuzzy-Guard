@@ -56,7 +56,7 @@
     --senka: 0 22px 54px -36px rgba(0, 0, 0, 0.32);
     --traka: rgba(245, 245, 247, 0.78);
     --upustvo: rgba(0, 0, 0, 0.028);
-    --legit: #1d8f42;
+    --legit: #17813a;
     --sumnjivo: #b25000;
     --spam: #d70015;
     --link: #0066cc;
@@ -628,14 +628,6 @@ button:disabled { cursor: progress; }
     margin-top: 7px;
 }
 
-.skor-procenat {
-    font-size: 23px;
-    font-weight: 500;
-    line-height: 1;
-    letter-spacing: -0.03em;
-    color: var(--tekst-3);
-}
-
 .skor-razlomak {
     margin-top: 3px;
     font-size: 10.5px;
@@ -663,6 +655,17 @@ button:disabled { cursor: progress; }
     max-width: 47ch;
     font-size: 13px;
     line-height: 1.58;
+    color: var(--tekst-2);
+}
+
+/* Napomena za kratke poruke: ocena se prikazuje, ali nije pouzdana. */
+.kratka-poruka {
+    margin: 10px 0 0;
+    max-width: 47ch;
+    padding-left: 9px;
+    border-left: 2px solid var(--sumnjivo);
+    font-size: 12.5px;
+    line-height: 1.5;
     color: var(--tekst-2);
 }
 
@@ -871,6 +874,29 @@ button:disabled { cursor: progress; }
     opacity: 0.85;
     transition: width 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
+
+/* --- boja kategorije bez inline stilova --------------------------- */
+
+/* CSP dozvoljava samo stilove sa istog porekla, pa boju nosi klasa, a širinu
+   trake engine.js upisuje kroz CSSOM. */
+
+.spektar-grupa--legitiman { --boja: var(--legit); }
+.spektar-grupa--sumnjivo { --boja: var(--sumnjivo); }
+.spektar-grupa--spam { --boja: var(--spam); }
+
+.signal-traka--legitiman,
+.pravilo--legitiman,
+.istorija-red--legitiman { --boja: var(--legit); }
+
+.signal-traka--sumnjivo,
+.pravilo--sumnjivo,
+.istorija-red--sumnjivo { --boja: var(--sumnjivo); }
+
+.signal-traka--spam,
+.pravilo--spam,
+.istorija-red--spam { --boja: var(--spam); }
+
+.pogled-naslov-red--odmaknut { margin-top: 13px; }
 
 /* --- detail tabs ------------------------------------------------ */
 
@@ -1134,7 +1160,9 @@ button:disabled { cursor: progress; }
     gap: 7px;
     max-height: 268px;
     overflow-y: auto;
-    padding-right: 3px;
+    margin: 0;
+    padding: 0 3px 0 0;
+    list-style: none;
 }
 
 .pravilo {

@@ -12,39 +12,44 @@ from fazi.skupovi import (
 
 
 def fuzzifikuj(
-    val_kljucne:       float,
-    val_linkovi:       float,
-    val_caps:          float,
-    val_interpunkcija: float,
-    val_nn:            float,
+    vrednost_kljucnih_reci:     float,
+    vrednost_broja_linkova:     float,
+    vrednost_caps_procenata:    float,
+    vrednost_interpunkcije:     float,
+    vrednost_nn_pouzdanja:      float,
 ) -> dict:
+    """Vraća stepen pripadnosti svakog ulaza u njegove fazi skupove.
+
+    Ključevi su puna imena skupova iz ``fazi.skupovi``. Isto ime koriste
+    ``/skupovi`` i interfejs, pa nema skraćivanja ni prevođenja između slojeva.
+    """
     return {
         "kljucne_reci": {
-            "zanemarljive": stepen_pripadnosti(x_kljucne_reci, kljucne_zanemarljive, val_kljucne),
-            "zastupljene":  stepen_pripadnosti(x_kljucne_reci, kljucne_zastupljene,  val_kljucne),
-            "dominantne":   stepen_pripadnosti(x_kljucne_reci, kljucne_dominantne,   val_kljucne),
+            "kljucne_zanemarljive": stepen_pripadnosti(x_kljucne_reci, kljucne_zanemarljive, vrednost_kljucnih_reci),
+            "kljucne_zastupljene":  stepen_pripadnosti(x_kljucne_reci, kljucne_zastupljene,  vrednost_kljucnih_reci),
+            "kljucne_dominantne":   stepen_pripadnosti(x_kljucne_reci, kljucne_dominantne,   vrednost_kljucnih_reci),
         },
         "broj_linkova": {
-            "minimalni": stepen_pripadnosti(x_broj_linkova, linkovi_minimalni, val_linkovi),
-            "umereni":   stepen_pripadnosti(x_broj_linkova, linkovi_umereni,   val_linkovi),
-            "brojni":    stepen_pripadnosti(x_broj_linkova, linkovi_brojni,    val_linkovi),
+            "linkovi_minimalni": stepen_pripadnosti(x_broj_linkova, linkovi_minimalni, vrednost_broja_linkova),
+            "linkovi_umereni":   stepen_pripadnosti(x_broj_linkova, linkovi_umereni,   vrednost_broja_linkova),
+            "linkovi_brojni":    stepen_pripadnosti(x_broj_linkova, linkovi_brojni,    vrednost_broja_linkova),
         },
         "caps_procenat": {
-            "uobicajen": stepen_pripadnosti(x_caps_procenat, caps_uobicajen,       val_caps),
-            "poviseni":  stepen_pripadnosti(x_caps_procenat, caps_poviseni,        val_caps),
-            "blago":     stepen_pripadnosti(x_caps_procenat, caps_blago_povisen,   val_caps),
-            "agresivan": stepen_pripadnosti(x_caps_procenat, caps_agresivan,       val_caps),
+            "caps_uobicajen":     stepen_pripadnosti(x_caps_procenat, caps_uobicajen,      vrednost_caps_procenata),
+            "caps_poviseni":      stepen_pripadnosti(x_caps_procenat, caps_poviseni,       vrednost_caps_procenata),
+            "caps_blago_povisen": stepen_pripadnosti(x_caps_procenat, caps_blago_povisen,  vrednost_caps_procenata),
+            "caps_agresivan":     stepen_pripadnosti(x_caps_procenat, caps_agresivan,      vrednost_caps_procenata),
         },
         "interpunkcija": {
-            "retka":     stepen_pripadnosti(x_interpunkcija, interpunkcija_retka,     val_interpunkcija),
-            "blago":     stepen_pripadnosti(x_interpunkcija, interpunkcija_blago,     val_interpunkcija),
-            "umerena":   stepen_pripadnosti(x_interpunkcija, interpunkcija_umerena,   val_interpunkcija),
-            "agresivna": stepen_pripadnosti(x_interpunkcija, interpunkcija_agresivna, val_interpunkcija),
+            "interpunkcija_retka":     stepen_pripadnosti(x_interpunkcija, interpunkcija_retka,     vrednost_interpunkcije),
+            "interpunkcija_blago":     stepen_pripadnosti(x_interpunkcija, interpunkcija_blago,     vrednost_interpunkcije),
+            "interpunkcija_umerena":   stepen_pripadnosti(x_interpunkcija, interpunkcija_umerena,   vrednost_interpunkcije),
+            "interpunkcija_agresivna": stepen_pripadnosti(x_interpunkcija, interpunkcija_agresivna, vrednost_interpunkcije),
         },
         "nn_pouzdanje": {
-            "iskljucuje_spam":  stepen_pripadnosti(x_nn_pouzdanje, nn_iskljucuje_spam,    val_nn),
-            "sumnja_na_spam":   stepen_pripadnosti(x_nn_pouzdanje, nn_sumnja_na_spam,     val_nn),
-            "potvrdjuje_spam":  stepen_pripadnosti(x_nn_pouzdanje, nn_potvrdjuje_spam,    val_nn),
+            "nn_iskljucuje_spam":  stepen_pripadnosti(x_nn_pouzdanje, nn_iskljucuje_spam,  vrednost_nn_pouzdanja),
+            "nn_sumnja_na_spam":   stepen_pripadnosti(x_nn_pouzdanje, nn_sumnja_na_spam,   vrednost_nn_pouzdanja),
+            "nn_potvrdjuje_spam":  stepen_pripadnosti(x_nn_pouzdanje, nn_potvrdjuje_spam,  vrednost_nn_pouzdanja),
         },
     }
 
@@ -75,105 +80,105 @@ def sastavi_pravila(mu: dict, nn_pravila=("n01", "n02")) -> list:
     pravila = [
         # --- LEGITIMNO ---------------------------------------------------
         # p01 — zanemarljive reci, minimalni linkovi, uobicajena slova, retka interpunkcija
-        ("p01", min(kljucne_reci["zanemarljive"], broj_linkova["minimalni"],
-                    caps_procenat["uobicajen"], interpunkcija["retka"]),
+        ("p01", min(kljucne_reci["kljucne_zanemarljive"], broj_linkova["linkovi_minimalni"],
+                    caps_procenat["caps_uobicajen"], interpunkcija["interpunkcija_retka"]),
          score_legitiman, "LEGITIMAN"),
 
         # p02 — blago povisena slova, zanemarljive reci, minimalni linkovi
-        ("p02", min(caps_procenat["blago"], kljucne_reci["zanemarljive"],
-                    broj_linkova["minimalni"]),
+        ("p02", min(caps_procenat["caps_blago_povisen"], kljucne_reci["kljucne_zanemarljive"],
+                    broj_linkova["linkovi_minimalni"]),
          score_legitiman_energicno, "LEGITIMAN"),
 
         # p03 — blaga interpunkcija, zanemarljive reci, minimalni linkovi
-        ("p03", min(interpunkcija["blago"], kljucne_reci["zanemarljive"],
-                    broj_linkova["minimalni"]),
+        ("p03", min(interpunkcija["interpunkcija_blago"], kljucne_reci["kljucne_zanemarljive"],
+                    broj_linkova["linkovi_minimalni"]),
          score_legitiman_energicno, "LEGITIMAN"),
 
         # p03a — varijanta p03: umerena interpunkcija umesto blage
-        ("p03a", min(interpunkcija["umerena"], kljucne_reci["zanemarljive"],
-                     broj_linkova["minimalni"]),
+        ("p03a", min(interpunkcija["interpunkcija_umerena"], kljucne_reci["kljucne_zanemarljive"],
+                     broj_linkova["linkovi_minimalni"]),
          score_legitiman_energicno, "LEGITIMAN"),
 
         # --- BLAGO SUMNJIVO ----------------------------------------------
         # p04 — zanemarljive reci, umereni linkovi, uobicajena slova, retka interpunkcija
-        ("p04", min(kljucne_reci["zanemarljive"], broj_linkova["umereni"],
-                    caps_procenat["uobicajen"], interpunkcija["retka"]),
+        ("p04", min(kljucne_reci["kljucne_zanemarljive"], broj_linkova["linkovi_umereni"],
+                    caps_procenat["caps_uobicajen"], interpunkcija["interpunkcija_retka"]),
          score_blago_sumnjiv, "SUMNJIVO"),
 
         # --- SUMNJIVO ----------------------------------------------------
         # p05 — zastupljene reci, minimalni linkovi
-        ("p05", min(kljucne_reci["zastupljene"], broj_linkova["minimalni"]),
+        ("p05", min(kljucne_reci["kljucne_zastupljene"], broj_linkova["linkovi_minimalni"]),
          score_sumnjiv, "SUMNJIVO"),
 
         # p06 — zastupljene reci, umereni linkovi, uobicajena slova, retka interpunkcija
-        ("p06", min(kljucne_reci["zastupljene"], broj_linkova["umereni"],
-                    caps_procenat["uobicajen"], interpunkcija["retka"]),
+        ("p06", min(kljucne_reci["kljucne_zastupljene"], broj_linkova["linkovi_umereni"],
+                    caps_procenat["caps_uobicajen"], interpunkcija["interpunkcija_retka"]),
          score_sumnjiv, "SUMNJIVO"),
 
         # p06a — varijanta p06 bez uslova na velika slova i interpunkciju
-        ("p06a", min(kljucne_reci["zastupljene"], broj_linkova["umereni"]),
+        ("p06a", min(kljucne_reci["kljucne_zastupljene"], broj_linkova["linkovi_umereni"]),
          score_sumnjiv, "SUMNJIVO"),
 
         # p07 — umereni/brojni linkovi, povisena/blaga/agresivna slova, zanemarljive reci
-        ("p07", min(max(broj_linkova["umereni"], broj_linkova["brojni"]),
-                    max(caps_procenat["poviseni"], caps_procenat["blago"],
-                        caps_procenat["agresivan"]),
-                    kljucne_reci["zanemarljive"]),
+        ("p07", min(max(broj_linkova["linkovi_umereni"], broj_linkova["linkovi_brojni"]),
+                    max(caps_procenat["caps_poviseni"], caps_procenat["caps_blago_povisen"],
+                        caps_procenat["caps_agresivan"]),
+                    kljucne_reci["kljucne_zanemarljive"]),
          score_sumnjiv, "SUMNJIVO"),
 
         # p08 — umereni/brojni linkovi, umerena/blaga/agresivna interpunkcija, zanemarljive reci
-        ("p08", min(max(broj_linkova["umereni"], broj_linkova["brojni"]),
-                    max(interpunkcija["umerena"], interpunkcija["blago"],
-                        interpunkcija["agresivna"]),
-                    kljucne_reci["zanemarljive"]),
+        ("p08", min(max(broj_linkova["linkovi_umereni"], broj_linkova["linkovi_brojni"]),
+                    max(interpunkcija["interpunkcija_umerena"], interpunkcija["interpunkcija_blago"],
+                        interpunkcija["interpunkcija_agresivna"]),
+                    kljucne_reci["kljucne_zanemarljive"]),
          score_sumnjiv, "SUMNJIVO"),
 
         # --- VISOKO SUMNJIVO ---------------------------------------------
         # p09 — zastupljene reci, umereni linkovi, povisena slova, umerena interpunkcija
-        ("p09", min(kljucne_reci["zastupljene"], broj_linkova["umereni"],
-                    caps_procenat["poviseni"], interpunkcija["umerena"]),
+        ("p09", min(kljucne_reci["kljucne_zastupljene"], broj_linkova["linkovi_umereni"],
+                    caps_procenat["caps_poviseni"], interpunkcija["interpunkcija_umerena"]),
          score_visoko_sumnjiv, "SUMNJIVO"),
 
         # p10 — dominantne reci, umereni linkovi, uobicajena slova, retka interpunkcija
-        ("p10", min(kljucne_reci["dominantne"], broj_linkova["umereni"],
-                    caps_procenat["uobicajen"], interpunkcija["retka"]),
+        ("p10", min(kljucne_reci["kljucne_dominantne"], broj_linkova["linkovi_umereni"],
+                    caps_procenat["caps_uobicajen"], interpunkcija["interpunkcija_retka"]),
          score_visoko_sumnjiv, "SUMNJIVO"),
 
         # p11 — dominantne reci, uobicajena slova
-        ("p11", min(kljucne_reci["dominantne"], caps_procenat["uobicajen"]),
+        ("p11", min(kljucne_reci["kljucne_dominantne"], caps_procenat["caps_uobicajen"]),
          score_visoko_sumnjiv, "SUMNJIVO"),
 
         # p12 — agresivna slova, zanemarljive reci, minimalni linkovi
-        ("p12", min(caps_procenat["agresivan"], kljucne_reci["zanemarljive"],
-                    broj_linkova["minimalni"]),
+        ("p12", min(caps_procenat["caps_agresivan"], kljucne_reci["kljucne_zanemarljive"],
+                    broj_linkova["linkovi_minimalni"]),
          score_visoko_sumnjiv, "SUMNJIVO"),
 
         # p13 — agresivna interpunkcija, zanemarljive reci, minimalni linkovi
-        ("p13", min(interpunkcija["agresivna"], kljucne_reci["zanemarljive"],
-                    broj_linkova["minimalni"]),
+        ("p13", min(interpunkcija["interpunkcija_agresivna"], kljucne_reci["kljucne_zanemarljive"],
+                    broj_linkova["linkovi_minimalni"]),
          score_visoko_sumnjiv, "SUMNJIVO"),
 
         # --- SPAM --------------------------------------------------------
         # p14 — dominantne reci ili brojni linkovi
-        ("p14", max(kljucne_reci["dominantne"], broj_linkova["brojni"]),
+        ("p14", max(kljucne_reci["kljucne_dominantne"], broj_linkova["linkovi_brojni"]),
          score_spam, "SPAM"),
 
         # p15 — zastupljene reci i (agresivna slova ili agresivna interpunkcija)
-        ("p15", min(kljucne_reci["zastupljene"],
-                    max(caps_procenat["agresivan"], interpunkcija["agresivna"])),
+        ("p15", min(kljucne_reci["kljucne_zastupljene"],
+                    max(caps_procenat["caps_agresivan"], interpunkcija["interpunkcija_agresivna"])),
          score_spam, "SPAM"),
 
         # p16 — umereni linkovi i (agresivna slova ili agresivna interpunkcija)
-        ("p16", min(broj_linkova["umereni"],
-                    max(caps_procenat["agresivan"], interpunkcija["agresivna"])),
+        ("p16", min(broj_linkova["linkovi_umereni"],
+                    max(caps_procenat["caps_agresivan"], interpunkcija["interpunkcija_agresivna"])),
          score_spam, "SPAM"),
 
         # p17 — (zastupljene ili dominantne) reci, (umereni ili brojni) linkovi,
         #        (povisena ili blaga ili agresivna) slova
-        ("p17", min(max(kljucne_reci["zastupljene"], kljucne_reci["dominantne"]),
-                    max(broj_linkova["umereni"], broj_linkova["brojni"]),
-                    max(caps_procenat["poviseni"], caps_procenat["blago"],
-                        caps_procenat["agresivan"])),
+        ("p17", min(max(kljucne_reci["kljucne_zastupljene"], kljucne_reci["kljucne_dominantne"]),
+                    max(broj_linkova["linkovi_umereni"], broj_linkova["linkovi_brojni"]),
+                    max(caps_procenat["caps_poviseni"], caps_procenat["caps_blago_povisen"],
+                        caps_procenat["caps_agresivan"])),
          score_spam, "SPAM"),
 
     ]
@@ -185,13 +190,13 @@ def sastavi_pravila(mu: dict, nn_pravila=("n01", "n02")) -> list:
     # dalje moraju biti brojni. Nijedno n pravilo ne vodi u SPAM.
     neuro_fazi_pravila = [
         # n01 — mreza potvrdjuje spam + (zastupljene ili dominantne) reci
-        ("n01", min(nn_pouzdanje["potvrdjuje_spam"],
-                    max(kljucne_reci["zastupljene"], kljucne_reci["dominantne"])),
+        ("n01", min(nn_pouzdanje["nn_potvrdjuje_spam"],
+                    max(kljucne_reci["kljucne_zastupljene"], kljucne_reci["kljucne_dominantne"])),
          score_visoko_sumnjiv, "SUMNJIVO"),
 
         # n02 — mreza iskljucuje spam + brojni linkovi: mreza kaze da obrazac
         # nije spam, pa linkovi sami ne smeju da drze ocenu u spam opsegu.
-        ("n02", min(nn_pouzdanje["iskljucuje_spam"], broj_linkova["brojni"]),
+        ("n02", min(nn_pouzdanje["nn_iskljucuje_spam"], broj_linkova["linkovi_brojni"]),
          score_blago_sumnjiv, "SUMNJIVO"),
     ]
 

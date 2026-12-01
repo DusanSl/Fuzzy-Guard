@@ -11,42 +11,52 @@ from fazi.skupovi import x_spam_score, izlazni_skupovi, KATEGORIJA_PO_SKUPU
 
 
 def pokreni_fis(
-    val_kljucne:       float,
-    val_linkova:       float,
-    val_caps:          float,
-    val_interpunkcija: float,
-    val_nn:            float,
+    vrednost_kljucnih_reci:  float,
+    vrednost_broja_linkova:  float,
+    vrednost_caps_procenata: float,
+    vrednost_interpunkcije:  float,
+    vrednost_nn_pouzdanja:   float,
     nn_pravila=("n01", "n02"),
 ) -> dict:
 
-    mu = fuzzifikuj(val_kljucne, val_linkova, val_caps, val_interpunkcija, val_nn)
+    mu = fuzzifikuj(
+        vrednost_kljucnih_reci,
+        vrednost_broja_linkova,
+        vrednost_caps_procenata,
+        vrednost_interpunkcije,
+        vrednost_nn_pouzdanja,
+    )
 
     ulazi_objasnjenje = {
         "kljucne_reci": {
-            "vrednost": round(float(val_kljucne), 2),
+            "vrednost": round(float(vrednost_kljucnih_reci), 2),
             "pripadnosti": {ime: round(w, 3) for ime, w in mu["kljucne_reci"].items()},
         },
         "broj_linkova": {
-            "vrednost": round(float(val_linkova), 2),
+            "vrednost": round(float(vrednost_broja_linkova), 2),
             "pripadnosti": {ime: round(w, 3) for ime, w in mu["broj_linkova"].items()},
         },
         "caps_procenat": {
-            "vrednost": round(float(val_caps), 2),
+            "vrednost": round(float(vrednost_caps_procenata), 2),
             "pripadnosti": {ime: round(w, 3) for ime, w in mu["caps_procenat"].items()},
         },
         "interpunkcija": {
-            "vrednost": round(float(val_interpunkcija), 2),
+            "vrednost": round(float(vrednost_interpunkcije), 2),
             "pripadnosti": {ime: round(w, 3) for ime, w in mu["interpunkcija"].items()},
         },
         "nn_pouzdanje": {
-            "vrednost": round(float(val_nn), 2),
+            "vrednost": round(float(vrednost_nn_pouzdanja), 2),
             "pripadnosti": {ime: round(w, 3) for ime, w in mu["nn_pouzdanje"].items()},
         },
     }
 
     agregirani_skup, alfe = kontroler_spam_score(mu, nn_pravila)
 
-    spam_score = defazifikuj(agregirani_skup)
+    # Ocena se zaokružuje pre izvođenja kategorije. Interfejs prikazuje dva
+    # decimalna mesta, pa kategorija mora da se odredi iz istog, već zaokruženog
+    # broja. U suprotnom bi 73,0662 prikazano kao 73,07 moglo da nosi oznaku
+    # SUMNJIVO iako prikazana vrednost pripada skupu ``spam``.
+    spam_score = round(defazifikuj(agregirani_skup), 2)
 
     if max(alfe.values()) == 0:
         # Nijedno pravilo nije aktivirano. Pravila bi trebalo da pokrivaju ceo

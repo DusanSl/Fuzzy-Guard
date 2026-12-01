@@ -594,6 +594,22 @@ def test_izbor_n_pravila_menja_samo_n_pravila():
     ]
 
 
+def test_kompresija_statike_se_kesira():
+    from main import _kompresije, app
+
+    _kompresije.clear()
+    try:
+        klijent = app.test_client()
+        prvi = klijent.get("/static/izgled.css", headers={"Accept-Encoding": "gzip"})
+        drugi = klijent.get("/static/izgled.css", headers={"Accept-Encoding": "gzip"})
+        assert prvi.headers["Content-Encoding"] == "gzip"
+        assert drugi.headers["Content-Encoding"] == "gzip"
+        assert prvi.data == drugi.data
+        assert _kompresije
+    finally:
+        _kompresije.clear()
+
+
 def test_gzip_kompresuje_html_i_statiku():
     import gzip
 
@@ -659,6 +675,264 @@ def test_dashboard_ima_preskoci_link_i_meta_opis():
     assert 'name="description"' in tekst
     assert 'property="og:title"' in tekst
     assert 'rel="canonical"' in tekst
+
+
+def test_stranica_učitava_samo_jedan_prevod_i_ugrađuje_skupove():
+    from main import app
+    klijent = app.test_client()
+
+    en = klijent.get("/").get_data(as_text=True)
+    assert "/prevodi/en.js" in en
+    assert "/prevodi/sr.js" not in en
+    assert 'id="podaci-skupova"' in en
+    assert 'type="application/json"' in en
+
+    sr = klijent.get("/sr/").get_data(as_text=True)
+    assert "/prevodi/sr.js" in sr
+    assert "/prevodi/en.js" not in sr
+
+
+def test_srpska_stranica_ima_preveden_html():
+    """Crawler ne izvršava skripte, pa telo mora da bude prevedeno na serveru."""
+    from main import app
+
+    sr = app.test_client().get("/sr/").get_data(as_text=True)
+    assert ">Poruka<" in sr
+    assert "Nalepite tekst emaila ovde" in sr
+    assert ">Procena<" in sr
+    assert ">Pokreni analizu<" in sr
+    # Engleske oznake iz ranijeg šablona ne smeju da ostanu u telu.
+    assert ">Message<" not in sr
+    assert "Paste the email text here" not in sr
+
+    en = app.test_client().get("/").get_data(as_text=True)
+    assert ">Message<" in en
+    assert ">Poruka<" not in en
+
+
+def test_prevodi_imaju_iste_kljuceve():
+    from veb.prevodi_interfejsa import ucitaj_prevod
+
+    en = ucitaj_prevod("en")
+    sr = ucitaj_prevod("sr")
+    assert set(en) == set(sr)
+    for kljuc in ("legenda", "kategorije", "opisiKategorija", "signali", "jedinice", "skupovi"):
+        assert set(en[kljuc]) == set(sr[kljuc])
+    assert en["skupovi"]["caps_blago_povisen"]
+    assert sr["skupovi"]["caps_blago_povisen"]
+
+
+def test_prevod_js_servira_prevod_kao_skriptu():
+    from main import app
+    klijent = app.test_client()
+
+    odgovor = klijent.get("/prevodi/en.js")
+    assert odgovor.status_code == 200
+    assert odgovor.mimetype == "application/javascript"
+    telo = odgovor.get_data(as_text=True)
+    assert "window.prevodi.en =" in telo
+    assert '"poruka": "Message"' in telo
+    assert "max-age=3600" in odgovor.headers["Cache-Control"]
+
+    assert klijent.get("/prevodi/xx.js").status_code == 404
+
+
+def test_manifest_po_jeziku():
+    from main import app
+    klijent = app.test_client()
+
+    en = klijent.get("/").get_data(as_text=True)
+    assert "manifest_en.webmanifest" in en
+    sr = klijent.get("/sr/").get_data(as_text=True)
+    assert "manifest_sr.webmanifest" in sr
+
+
+def test_entiteti_i_poređenja_ne_gube_tekst():
+    """``Price < 100`` nije HTML oznaka i ne sme da nestane iz analize."""
+    assert (
+        analiziraj_email("Price < 100 EUR and quantity > 5 units.")["vidljivi_tekst"]
+        == "Price < 100 EUR and quantity > 5 units."
+    )
+    assert (
+        analiziraj_email("5 &lt; 10 and 20 &gt; 15")["vidljivi_tekst"]
+        == "5 < 10 and 20 > 15"
+    )
+
+
+def test_html_oznake_i_entiteti_se_uklanjaju():
+    assert analiziraj_email("<p>Hello <b>world</b></p>")["vidljivi_tekst"] == "Hello world"
+    assert analiziraj_email("&lt;p&gt;Hello&lt;/p&gt;")["vidljivi_tekst"] == "Hello"
+    assert analiziraj_email("<script>alert(1)</script>Visible")["vidljivi_tekst"] == "Visible"
+    assert analiziraj_email("&lt;script&gt;alert(1)&lt;/script&gt;Visible")["vidljivi_tekst"] == "Visible"
+
+
+def test_kategorija_odgovara_prikazanom_zaokruzenom_skoru():
+    """Kategorija se izvodi iz istog zaokruženog broja koji interfejs prikazuje."""
+    import random
+
+    random.seed(7)
+    for _ in range(3000):
+        rezultat = pokreni_fis(
+            random.randint(0, 10),
+            random.randint(0, 10),
+            random.uniform(0, 100),
+            random.uniform(0, 100),
+            random.uniform(0, 100),
+        )
+        assert rezultat["kategorija"] == izracunaj_kategoriju(rezultat["spam_score"]), (
+            rezultat["spam_score"],
+            rezultat["kategorija"],
+        )
+
+
+def test_fuzzifikuj_koristi_puna_imena_skupova():
+    from fazi.skupovi import ULAZNI_SKUPOVI_DEFINICIJE
+
+    mu = fuzzifikuj(4, 2, 30, 8, 60)
+    for ulaz, skupovi in mu.items():
+        assert set(skupovi) == set(ULAZNI_SKUPOVI_DEFINICIJE[ulaz]), ulaz
+
+
+def test_demo_odgovara_oznakama_iz_primera():
+    from main import _demo_primeri
+
+    for jezik in ("en", "sr"):
+        demo = _demo_primeri(jezik)
+        assert set(demo) == {"legitiman", "sumnjiv", "prevara"}
+        for oznaka, ocekivana in (
+            ("legitiman", "LEGITIMAN"),
+            ("sumnjiv", "SUMNJIVO"),
+            ("prevara", "SPAM"),
+        ):
+            assert demo[oznaka]["rezultat"]["kategorija"] == ocekivana, (jezik, oznaka)
+
+
+def test_kratak_tekst_dobija_napomenu():
+    from main import app
+    klijent = app.test_client()
+
+    kratak = klijent.post("/analiziraj", json={"tekst": "!!!"}).get_json()
+    assert kratak["prekratak_tekst"] is True
+
+    dug = klijent.post(
+        "/analiziraj",
+        json={"tekst": "Dear sir, this mortgage settlement is guaranteed."},
+    ).get_json()
+    assert dug["prekratak_tekst"] is False
+
+
+def test_robots_i_sitemap_se_kesiraju():
+    from main import app
+    klijent = app.test_client()
+
+    for putanja in ("/robots.txt", "/sitemap.xml"):
+        odgovor = klijent.get(putanja)
+        assert "max-age=3600" in odgovor.headers["Cache-Control"], putanja
+
+    stranica = klijent.get("/")
+    assert stranica.headers["Cache-Control"] == "no-store"
+
+
+
+def test_nema_inline_stilova_u_markapu():
+    from main import app
+    klijent = app.test_client()
+
+    for putanja in ("/", "/sr/"):
+        telo = klijent.get(putanja).get_data(as_text=True)
+        posle_body = telo.split("<body>", 1)[1]
+        assert "style=" not in posle_body
+        assert "'unsafe-inline'" not in telo
+
+
+def test_srpska_stranica_ima_hreflang_canonical_i_json_ld():
+    from main import app
+    klijent = app.test_client()
+
+    odgovor = klijent.get("/sr/")
+    assert odgovor.status_code == 200
+    tekst = odgovor.get_data(as_text=True)
+
+    assert 'lang="sr"' in tekst
+    assert 'hreflang="en"' in tekst
+    assert 'hreflang="sr"' in tekst
+    assert 'hreflang="x-default"' in tekst
+    assert 'rel="canonical" href="http://localhost/sr/"' in tekst
+    assert 'property="og:image"' in tekst
+    assert "WebApplication" in tekst
+    assert "Nije nagađanje" in tekst
+
+    engleski = klijent.get("/").get_data(as_text=True)
+    assert 'rel="canonical" href="http://localhost/"' in engleski
+    assert 'lang="en"' in engleski
+
+
+def test_trusted_hosts_odbija_tuđi_domen(monkeypatch):
+    from main import app
+
+    monkeypatch.setitem(app.config, "TRUSTED_HOSTS", ["primer.test"])
+    klijent = app.test_client()
+
+    dozvoljen = klijent.get("/", base_url="http://primer.test")
+    assert dozvoljen.status_code == 200
+
+    odbijen = klijent.get("/", base_url="http://zlikovac.test")
+    assert odbijen.status_code == 400
+
+
+def test_greska_500_je_html_za_pregledač_a_json_za_klijenta(monkeypatch):
+    from main import app
+
+    def pukni():
+        raise RuntimeError("test")
+
+    monkeypatch.setattr("main._podaci_skupova", pukni)
+    klijent = app.test_client()
+
+    pregledac = klijent.get("/", headers={"Accept": "text/html"})
+    assert pregledac.status_code == 500
+    assert pregledac.mimetype == "text/html"
+    assert 'lang="en"' in pregledac.get_data(as_text=True)
+
+    api = klijent.get("/skupovi")
+    assert api.status_code == 500
+    assert api.get_json()["greska"]
+
+
+def test_favicon_i_sitemap_alternate():
+    from main import app
+    klijent = app.test_client()
+
+    ikona = klijent.get("/favicon.ico")
+    assert ikona.status_code == 200
+    assert ikona.mimetype == "image/svg+xml"
+    assert "immutable" in ikona.headers["Cache-Control"]
+
+    sitemap = klijent.get("/sitemap.xml").get_data(as_text=True)
+    assert sitemap.count("<url>") == 2
+    assert "<lastmod>" in sitemap
+    assert sitemap.count('rel="alternate"') == 6
+
+
+def test_primeri_se_kesiraju_i_ograničavaju(monkeypatch):
+    from main import _zahtevi_po_ip, app
+    from obrada_teksta.analizator import _ucitaj_primere
+
+    prvi = _ucitaj_primere()
+    drugi = _ucitaj_primere()
+    assert prvi is drugi
+    assert prvi["en"] and prvi["sr"]
+
+    _zahtevi_po_ip.clear()
+    monkeypatch.setattr("main.GRANICA_ZAHTEVA", 1)
+    klijent = app.test_client()
+    try:
+        assert klijent.get("/primeri-svi").status_code == 200
+        odgovor = klijent.get("/primeri-svi")
+        assert odgovor.status_code == 429
+        assert odgovor.headers["Retry-After"] == "60"
+    finally:
+        _zahtevi_po_ip.clear()
 
 
 
