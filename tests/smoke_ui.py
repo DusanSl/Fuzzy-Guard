@@ -86,6 +86,18 @@ def main():
         page.wait_for_function("() => document.documentElement.lang === 'en'")
         assert not page.url.rstrip("/").endswith("/sr"), page.url
 
+        # Ikona u zaglavlju nema pozadinsku kutiju; oblik prati boju teksta teme.
+        page.click("#tema-dugme")
+        page.wait_for_function("() => document.documentElement.dataset.theme === 'light'")
+        ozadje = page.eval_on_selector(
+            ".marka-znak", "el => getComputedStyle(el).backgroundColor"
+        )
+        assert ozadje in ("rgba(0, 0, 0, 0)", "transparent"), ozadje
+        barva = page.eval_on_selector(
+            ".marka-znak svg path", "el => getComputedStyle(el).fill"
+        )
+        assert barva == "rgb(29, 29, 31)", barva
+
         assert not greske_konzole, greske_konzole
 
         browser.close()
