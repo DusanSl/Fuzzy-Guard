@@ -57,8 +57,8 @@ def fuzzifikuj(
 def sastavi_pravila(mu: dict, nn_pravila=("n01", "n02")) -> list:
     """Vraca listu pravila kao (naziv, jacina, izlazni skup, kategorija).
 
-    Pravila su numerisana u jednom neprekinutom nizu p01, p02, ... p17.
-    Suffiks (p03a, p06a) sme da nosi samo pravilo koje je bliska varijanta
+    Pravila su numerisana u jednom neprekinutom nizu p01, p02, ... p16.
+    Suffiks p03a sme da nosi samo pravilo koje je bliska varijanta
     prethodnog; nikad ne sme da napravi prazninu u numeraciji.
 
     Neuro-fazi blok (n01-n02) je odvojen prefiksom ``n`` da bi se lako
@@ -110,13 +110,8 @@ def sastavi_pravila(mu: dict, nn_pravila=("n01", "n02")) -> list:
         ("p05", min(kljucne_reci["kljucne_zastupljene"], broj_linkova["linkovi_minimalni"]),
          score_sumnjiv, "SUMNJIVO"),
 
-        # p06 — zastupljene reci, umereni linkovi, uobicajena slova, retka interpunkcija
-        ("p06", min(kljucne_reci["kljucne_zastupljene"], broj_linkova["linkovi_umereni"],
-                    caps_procenat["caps_uobicajen"], interpunkcija["interpunkcija_retka"]),
-         score_sumnjiv, "SUMNJIVO"),
-
-        # p06a — varijanta p06 bez uslova na velika slova i interpunkciju
-        ("p06a", min(kljucne_reci["kljucne_zastupljene"], broj_linkova["linkovi_umereni"]),
+        # p06 — zastupljene reci, umereni linkovi
+        ("p06", min(kljucne_reci["kljucne_zastupljene"], broj_linkova["linkovi_umereni"]),
          score_sumnjiv, "SUMNJIVO"),
 
         # p07 — umereni/brojni linkovi, povisena/blaga/agresivna slova, zanemarljive reci
@@ -139,43 +134,38 @@ def sastavi_pravila(mu: dict, nn_pravila=("n01", "n02")) -> list:
                     caps_procenat["caps_poviseni"], interpunkcija["interpunkcija_umerena"]),
          score_visoko_sumnjiv, "SUMNJIVO"),
 
-        # p10 — dominantne reci, umereni linkovi, uobicajena slova, retka interpunkcija
-        ("p10", min(kljucne_reci["kljucne_dominantne"], broj_linkova["linkovi_umereni"],
-                    caps_procenat["caps_uobicajen"], interpunkcija["interpunkcija_retka"]),
+        # p10 — dominantne reci, uobicajena slova
+        ("p10", min(kljucne_reci["kljucne_dominantne"], caps_procenat["caps_uobicajen"]),
          score_visoko_sumnjiv, "SUMNJIVO"),
 
-        # p11 — dominantne reci, uobicajena slova
-        ("p11", min(kljucne_reci["kljucne_dominantne"], caps_procenat["caps_uobicajen"]),
-         score_visoko_sumnjiv, "SUMNJIVO"),
-
-        # p12 — agresivna slova, zanemarljive reci, minimalni linkovi
-        ("p12", min(caps_procenat["caps_agresivan"], kljucne_reci["kljucne_zanemarljive"],
+        # p11 — agresivna slova, zanemarljive reci, minimalni linkovi
+        ("p11", min(caps_procenat["caps_agresivan"], kljucne_reci["kljucne_zanemarljive"],
                     broj_linkova["linkovi_minimalni"]),
          score_visoko_sumnjiv, "SUMNJIVO"),
 
-        # p13 — agresivna interpunkcija, zanemarljive reci, minimalni linkovi
-        ("p13", min(interpunkcija["interpunkcija_agresivna"], kljucne_reci["kljucne_zanemarljive"],
+        # p12 — agresivna interpunkcija, zanemarljive reci, minimalni linkovi
+        ("p12", min(interpunkcija["interpunkcija_agresivna"], kljucne_reci["kljucne_zanemarljive"],
                     broj_linkova["linkovi_minimalni"]),
          score_visoko_sumnjiv, "SUMNJIVO"),
 
         # --- SPAM --------------------------------------------------------
-        # p14 — dominantne reci ili brojni linkovi
-        ("p14", max(kljucne_reci["kljucne_dominantne"], broj_linkova["linkovi_brojni"]),
+        # p13 — dominantne reci ili brojni linkovi
+        ("p13", max(kljucne_reci["kljucne_dominantne"], broj_linkova["linkovi_brojni"]),
          score_spam, "SPAM"),
 
-        # p15 — zastupljene reci i (agresivna slova ili agresivna interpunkcija)
-        ("p15", min(kljucne_reci["kljucne_zastupljene"],
+        # p14 — zastupljene reci i (agresivna slova ili agresivna interpunkcija)
+        ("p14", min(kljucne_reci["kljucne_zastupljene"],
                     max(caps_procenat["caps_agresivan"], interpunkcija["interpunkcija_agresivna"])),
          score_spam, "SPAM"),
 
-        # p16 — umereni linkovi i (agresivna slova ili agresivna interpunkcija)
-        ("p16", min(broj_linkova["linkovi_umereni"],
+        # p15 — umereni linkovi i (agresivna slova ili agresivna interpunkcija)
+        ("p15", min(broj_linkova["linkovi_umereni"],
                     max(caps_procenat["caps_agresivan"], interpunkcija["interpunkcija_agresivna"])),
          score_spam, "SPAM"),
 
-        # p17 — (zastupljene ili dominantne) reci, (umereni ili brojni) linkovi,
+        # p16 — (zastupljene ili dominantne) reci, (umereni ili brojni) linkovi,
         #        (povisena ili blaga ili agresivna) slova
-        ("p17", min(max(kljucne_reci["kljucne_zastupljene"], kljucne_reci["kljucne_dominantne"]),
+        ("p16", min(max(kljucne_reci["kljucne_zastupljene"], kljucne_reci["kljucne_dominantne"]),
                     max(broj_linkova["linkovi_umereni"], broj_linkova["linkovi_brojni"]),
                     max(caps_procenat["caps_poviseni"], caps_procenat["caps_blago_povisen"],
                         caps_procenat["caps_agresivan"])),
@@ -247,10 +237,6 @@ OPISI_PRAVILA = {
         "en": "present keywords + minimal links",
     },
     "p06": {
-        "sr": "zastupljene reči + umereni linkovi + uobičajena velika slova + retka interpunkcija",
-        "en": "present keywords + moderate links + normal caps + sparse punctuation",
-    },
-    "p06a": {
         "sr": "zastupljene reči + umereni linkovi",
         "en": "present keywords + moderate links",
     },
@@ -267,34 +253,30 @@ OPISI_PRAVILA = {
         "en": "present keywords + moderate links + elevated caps + moderate punctuation",
     },
     "p10": {
-        "sr": "dominantne reči + umereni linkovi + uobičajena velika slova + retka interpunkcija",
-        "en": "dominant keywords + moderate links + normal caps + sparse punctuation",
-    },
-    "p11": {
         "sr": "dominantne reči + uobičajena velika slova",
         "en": "dominant keywords + normal caps",
     },
-    "p12": {
+    "p11": {
         "sr": "agresivna velika slova + zanemarljive reči + minimalni linkovi",
         "en": "aggressive caps + negligible keywords + minimal links",
     },
-    "p13": {
+    "p12": {
         "sr": "agresivna interpunkcija + zanemarljive reči + minimalni linkovi",
         "en": "aggressive punctuation + negligible keywords + minimal links",
     },
-    "p14": {
+    "p13": {
         "sr": "dominantne reči ILI brojni linkovi",
         "en": "dominant keywords OR numerous links",
     },
-    "p15": {
+    "p14": {
         "sr": "zastupljene reči + (agresivna velika slova ILI agresivna interpunkcija)",
         "en": "present keywords + (aggressive caps OR aggressive punctuation)",
     },
-    "p16": {
+    "p15": {
         "sr": "umereni linkovi + (agresivna velika slova ILI agresivna interpunkcija)",
         "en": "moderate links + (aggressive caps OR aggressive punctuation)",
     },
-    "p17": {
+    "p16": {
         "sr": "(zastupljene ili dominantne) reči + (umereni ili brojni) linkovi + (povišena, blaga ili agresivna) velika slova",
         "en": "(present or dominant) keywords + (moderate or numerous) links + (elevated, mild or aggressive) caps",
     },

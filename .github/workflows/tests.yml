@@ -28,7 +28,7 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Lint Python
-        run: python -m ruff check --select E9,F63,F7,F82 .
+        run: python -m ruff check --select E9,F .
 
       - name: Run tests
         run: python -m pytest -q

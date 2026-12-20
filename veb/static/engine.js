@@ -166,7 +166,7 @@ async function ucitajSkupove() {
     const ucitano = skupoviIzStranice();
     if (ucitano) {
         SKUPOVI_ULAZA = ucitano.ulazi || {};
-        SKUPOVI_IZLAZA = ucitano.izlazi || ucitano.skupovi || [];
+        SKUPOVI_IZLAZA = ucitano.izlazi || [];
         skupoviUcitani = Promise.resolve(ucitano);
         return skupoviUcitani;
     }
@@ -178,7 +178,7 @@ async function ucitajSkupove() {
         })
         .then(podaci => {
             SKUPOVI_ULAZA = podaci.ulazi || {};
-            SKUPOVI_IZLAZA = podaci.izlazi || podaci.skupovi || [];
+            SKUPOVI_IZLAZA = podaci.izlazi || [];
             return podaci;
         })
         .catch(greska => {

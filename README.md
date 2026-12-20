@@ -243,35 +243,35 @@ The rules mapping fuzzy inputs to decisions are set up in `fazi/pravila.py`:
 | **p03a** | `umerena` (moderate) punctuation AND `zanemarljive` (negligible) AND `minimalni` (minimal) links — variant of p03 | **LEGITIMATE** |
 | **p04** | `zanemarljive` (negligible) AND `umereni` (moderate) AND `uobicajen` (normal) AND `retka` (sparse) | **MILDLY SUSPICIOUS** |
 | **p05** | `zastupljene` (present) AND `minimalni` (minimal) links | **SUSPICIOUS** |
-| **p06** | `zastupljene` (present) AND `umereni` (moderate) AND `uobicajen` (normal) AND `retka` (sparse) | **SUSPICIOUS** |
-| **p06a** | `zastupljene` (present) AND `umereni` (moderate) links — p06 without the caps/punctuation guards | **SUSPICIOUS** |
+| **p06** | `zastupljene` (present) AND `umereni` (moderate) links | **SUSPICIOUS** |
 | **p07** | (`umereni` OR `brojni`) links AND (`poviseni` OR `blago_povisen` OR `agresivan`) caps AND `zanemarljive` (negligible) keywords | **SUSPICIOUS** |
 | **p08** | (`umereni` OR `brojni`) links AND (`umerena` OR `blago` OR `agresivna`) punctuation AND `zanemarljive` (negligible) keywords | **SUSPICIOUS** |
 | **p09** | `zastupljene` (present) AND `umereni` (moderate) AND `poviseni` (elevated) AND `umerena` (moderate) | **HIGH SUSPICION** |
-| **p10** | `dominantne` (dominant) AND `umereni` (moderate) AND `uobicajen` (normal) AND `retka` (sparse) | **HIGH SUSPICION** |
-| **p11** | `dominantne` (dominant) AND `uobicajen` (normal) caps | **HIGH SUSPICION** |
-| **p12** | `agresivan` (aggressive) caps AND `zanemarljive` (negligible) AND `minimalni` (minimal) links | **HIGH SUSPICION** |
-| **p13** | `agresivna` (aggressive) punctuation AND `zanemarljive` (negligible) AND `minimalni` (minimal) links | **HIGH SUSPICION** |
-| **p14** | `dominantne` (dominant) keywords OR `brojni` (numerous) links | **SPAM** |
-| **p15** | `zastupljene` (present) AND (`agresivan` (aggressive) caps OR `agresivna` (aggressive) punctuation) | **SPAM** |
-| **p16** | `umereni` (moderate) links AND (`agresivan` (aggressive) caps OR `agresivna` (aggressive) punctuation) | **SPAM** |
-| **p17** | (`zastupljene` OR `dominantne`) keywords AND (`umereni` OR `brojni`) links AND (`poviseni` OR `blago_povisen` OR `agresivan`) caps | **SPAM** |
+| **p10** | `dominantne` (dominant) AND `uobicajen` (normal) caps | **HIGH SUSPICION** |
+| **p11** | `agresivan` (aggressive) caps AND `zanemarljive` (negligible) AND `minimalni` (minimal) links | **HIGH SUSPICION** |
+| **p12** | `agresivna` (aggressive) punctuation AND `zanemarljive` (negligible) AND `minimalni` (minimal) links | **HIGH SUSPICION** |
+| **p13** | `dominantne` (dominant) keywords OR `brojni` (numerous) links | **SPAM** |
+| **p14** | `zastupljene` (present) AND (`agresivan` (aggressive) caps OR `agresivna` (aggressive) punctuation) | **SPAM** |
+| **p15** | `umereni` (moderate) links AND (`agresivan` (aggressive) caps OR `agresivna` (aggressive) punctuation) | **SPAM** |
+| **p16** | (`zastupljene` OR `dominantne`) keywords AND (`umereni` OR `brojni`) links AND (`poviseni` OR `blago_povisen` OR `agresivan`) caps | **SPAM** |
 | **n01** | `nn_potvrdjuje_spam` (NN confirms spam) AND (`zastupljene` OR `dominantne`) keywords | **HIGH SUSPICION** |
 | **n02** | `nn_iskljucuje_spam` (NN rules out spam) AND `brojni` (numerous) links | **MILDLY SUSPICIOUS** |
 
-Rules are numbered in one continuous run `p01 → p17` for the text-only base.
+Rules are numbered in one continuous run `p01 → p16` for the text-only base.
 The `n` prefix marks the two neuro-fuzzy rules: `n01` lets a confident network
 raise suspicion when visible keywords agree, and `n02` lets an unconfident
 network soften a links-only pattern. **No `n` rule outputs SPAM**, so the network
-can never decide SPAM on its own. The rule base therefore has 21 rules: 4
-legitimate, 13 suspicious and 4 spam. An ablation on the inner validation split
+can never decide SPAM on its own. The rule base therefore has 19 rules: 4
+legitimate, 11 suspicious and 4 spam. An ablation on the inner validation split
 prefers `n02` alone and rejects `n01`; both rules are kept on purpose, and the
 reason with its measured cost is in [Validation and Limitations](#validation-and-limitations).
 A letter suffix is used only for a close
-variant of the rule directly before it (`p03`/`p03a`, `p06`/`p06a`). `p03a` and
-`p06a` close coverage holes: without them there were input combinations where
-**no rule fired at all** and the score fell back to a constant. A standalone
-"dominant keywords → SPAM" rule was removed because `p14` already covers it
+variant of the rule directly before it (`p03`/`p03a`). `p03a` closes a coverage
+hole: without it there were input combinations where **no rule fired at all**
+and the score fell back to a constant. Two rules that repeated a more general
+rule with the same output set were removed: the old `p06` was a subset of
+`p06a`, and the old `p10` was a subset of `p11`. A standalone
+"dominant keywords → SPAM" rule was removed because `p13` already covers it
 through `max(dominantne, brojni)`.
 
 
@@ -339,8 +339,8 @@ Analyzes an email's body text and returns the computed fuzzy attributes and clas
     "oznake": [            // links / CAPS / punctuation positions
       { "tip": "link", "pozicije": [[45, 66]] }
     ],
-    "aktivna_pravila": [   // strongest fired rules
-      { "pravilo": "p14", "jacina": 0.667, "kategorija": "SPAM" }
+    "aktivna_pravila": [   // all fired rules above 0.05, strongest first
+      { "pravilo": "p13", "jacina": 0.667, "kategorija": "SPAM" }
     ],
     "ulazi": {             // values + membership degrees
       "kljucne_reci": { "vrednost": 7.0, "pripadnosti": { "dominantne": 0.667 } },
@@ -356,7 +356,7 @@ Returns the sample emails for the given language, including `From`, `Subject` an
 
 ### `GET /skupovi`
 
-Returns all input and output membership functions. The page embeds the same payload, so the spectrum cannot drift from the backend and the first render needs no extra request. The endpoint remains for API clients.
+Returns all input and output membership functions. The page embeds the same payload, so the spectrum cannot drift from the backend and the first render needs no extra request. The endpoint remains for API clients. The old `skupovi` alias for `izlazi` was removed.
 
 ```json
 {
@@ -370,8 +370,7 @@ Returns all input and output membership functions. The page embeds the same payl
   "izlazi": [
     { "ime": "legitiman", "naziv": "legitiman", "tip": "trapmf",
       "params": [0, 0, 8, 20], "kategorija": "LEGITIMAN" }
-  ],
-  "skupovi": [ /* same as izlazi, kept for old clients */ ]
+  ]
 }
 ```
 
