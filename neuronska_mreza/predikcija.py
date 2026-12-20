@@ -119,10 +119,14 @@ def ucitaj_model(nacin: str):
             _MODELI_KEŠ.pop(nacin, None)
         return None
 
+    # Keš ključ sadrži i hash rečnika: ako se rečnik promeni dok je model već
+    # učitan, stari model se odbija i vraća se neutralno 50.
+    trenutni = recnik_hash(nacin)
+
     with _KEŠ_LOCK:
         keširan = _MODELI_KEŠ.get(nacin)
-        if keširan and keširan[0] == vreme:
-            return keširan[1]
+        if keširan and keširan[0] == vreme and keširan[1] == trenutni:
+            return keširan[2]
 
         try:
             podaci = joblib.load(putanja)
@@ -134,7 +138,7 @@ def ucitaj_model(nacin: str):
                 f"ostecen:{nacin}",
                 f"Model {putanja.name} ne može da se učita; koristi se neutralno 50.",
             )
-            _MODELI_KEŠ[nacin] = (vreme, None)
+            _MODELI_KEŠ[nacin] = (vreme, trenutni, None)
             return None
 
         ispravan, razlog = _meta_odgovara(mreza, meta)
@@ -144,22 +148,21 @@ def ucitaj_model(nacin: str):
                 f"Model {putanja.name} ne odgovara okruženju ({razlog}); "
                 "koristi se neutralno 50. Ponovo pokrenite treniranje.",
             )
-            _MODELI_KEŠ[nacin] = (vreme, None)
+            _MODELI_KEŠ[nacin] = (vreme, trenutni, None)
             return None
 
         ocekivani = meta.get("recnik_hash")
-        trenutni = recnik_hash(nacin)
         if ocekivani is None or trenutni is None or ocekivani != trenutni:
             _upozori_jednom(
                 f"hash:{nacin}",
                 f"Model {putanja.name} ne odgovara trenutnom rečniku; "
                 "koristi se neutralno 50. Ponovo pokrenite treniranje.",
             )
-            _MODELI_KEŠ[nacin] = (vreme, None)
+            _MODELI_KEŠ[nacin] = (vreme, trenutni, None)
             return None
 
         model = {"mreza": mreza, "skaliraj": skaliraj, "meta": meta}
-        _MODELI_KEŠ[nacin] = (vreme, model)
+        _MODELI_KEŠ[nacin] = (vreme, trenutni, model)
         return model
 
 

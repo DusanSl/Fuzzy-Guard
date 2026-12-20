@@ -10,7 +10,6 @@ from pathlib import Path
 import skfuzzy as fuzz
 
 from obrada_teksta.analizator import analiziraj_email, detektuj_jezik, ucitaj_nauceni_recnik
-from obrada_teksta import analizator
 from obrada_teksta.analizator import _izracunaj_kljucne_reci
 from obrada_teksta.podudaranje import pronadji_poklapanja
 from neuronska_mreza.legacy_recnik import SPAM_RECNIK_RECI, termini as legacy_termini
@@ -337,8 +336,8 @@ def test_nn_polje_u_api_odgovoru():
 def test_skupovi_endpoint_vraca_sest_skupova():
     from main import app
     podaci = app.test_client().get("/skupovi").get_json()
-    assert len(podaci["skupovi"]) == 6
-    for skup in podaci["skupovi"]:
+    assert len(podaci["izlazi"]) == 6
+    for skup in podaci["izlazi"]:
         assert skup["tip"] in ("trimf", "trapmf")
         assert len(skup["params"]) in (3, 4)
         assert skup["kategorija"] in ("LEGITIMAN", "SUMNJIVO", "SPAM")
@@ -518,7 +517,7 @@ def test_skupovi_endpoint_vraca_ulaze_i_izlaze():
         "nn_pouzdanje",
     }
     assert len(podaci["izlazi"]) == 6
-    assert len(podaci["skupovi"]) == 6
+    assert "skupovi" not in podaci
     for grupa in podaci["ulazi"].values():
         assert grupa
         for skup in grupa:
@@ -933,6 +932,92 @@ def test_primeri_se_kesiraju_i_ograničavaju(monkeypatch):
         assert odgovor.headers["Retry-After"] == "60"
     finally:
         _zahtevi_po_ip.clear()
+
+
+def test_naslov_stranice_je_samo_ime():
+    from main import app
+    klijent = app.test_client()
+    for putanja in ("/", "/sr/"):
+        html = klijent.get(putanja).get_data(as_text=True)
+        assert "<title>Fuzzy Guard</title>" in html
+        assert 'property="og:title" content="Fuzzy Guard"' in html
+        assert "interpretable spam scoring" not in html
+        assert "objašnjiva ocena spama" not in html
+
+
+def test_primeri_nepoznat_jezik_pada_na_engleski():
+    from main import _zahtevi_po_ip, app
+
+    _zahtevi_po_ip.clear()
+    klijent = app.test_client()
+    try:
+        engleski = klijent.get("/primeri-svi?jezik=en").get_json()["primeri"]
+        nepoznat = klijent.get("/primeri-svi?jezik=de").get_json()["primeri"]
+        assert engleski
+        assert nepoznat == engleski
+    finally:
+        _zahtevi_po_ip.clear()
+
+
+def test_aktivna_pravila_nisu_skracena():
+    rezultat = pokreni_fis(2, 4, 10, 20, 0)
+    mu = fuzzifikuj(2, 4, 10, 20, 0)
+    ocekivana = {
+        naziv for naziv, jacina, _, _ in sastavi_pravila(mu)
+        if float(jacina) > 0.05
+    }
+    assert len(ocekivana) > 6
+    assert {stavka["pravilo"] for stavka in rezultat["aktivna_pravila"]} == ocekivana
+
+
+def test_promena_recnika_odbija_kesirani_model(tmp_path, monkeypatch):
+    import json
+    import os
+
+    import joblib
+    import sklearn
+
+    from neuronska_mreza import predikcija
+
+    recnik_en = tmp_path / "recnik_en.json"
+    recnik_sr = tmp_path / "recnik_sr.json"
+    recnik_en.write_text(json.dumps({"tezine": {"free": 1.0}}), encoding="utf-8")
+    recnik_sr.write_text(json.dumps({"tezine": {}}), encoding="utf-8")
+    putanja_modela = tmp_path / "model_nn_en.joblib"
+
+    monkeypatch.setattr(
+        predikcija, "PUTANJE_RECNIKA", {"en": recnik_en, "sr": recnik_sr}
+    )
+    monkeypatch.setattr(
+        predikcija, "PUTANJE_MODELA",
+        {"en": putanja_modela, "sr": tmp_path / "sr.joblib", "kombinovano": tmp_path / "k.joblib"},
+    )
+    monkeypatch.setattr(predikcija, "_MODELI_KEŠ", {})
+    monkeypatch.setattr(predikcija, "_HASH_KEŠ", {})
+    monkeypatch.setattr(predikcija, "_Upozoreno", set())
+
+    podaci = dict(joblib.load(predikcija.KOREN / "podaci" / "model_nn_en.joblib"))
+    meta = dict(podaci["meta"])
+    meta["sklearn"] = sklearn.__version__
+    meta["arhitektura"] = list(podaci["mreza"].hidden_layer_sizes)
+    meta["recnik_hash"] = predikcija.recnik_hash("en")
+    podaci["meta"] = meta
+    joblib.dump(podaci, putanja_modela)
+
+    ulazi = {
+        "kljucne_reci": 3.0,
+        "broj_linkova": 2.0,
+        "caps_procenat": 10.0,
+        "interpunkcija": 5.0,
+    }
+    assert predikcija.ucitaj_model("en") is not None
+
+    recnik_en.write_text(json.dumps({"tezine": {"free": 2.0}}), encoding="utf-8")
+    vreme = recnik_en.stat().st_mtime + 10
+    os.utime(recnik_en, (vreme, vreme))
+
+    assert predikcija.ucitaj_model("en") is None
+    assert pouzdanje_nn(ulazi, "en") == NEUTRALNO
 
 
 

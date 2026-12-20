@@ -86,7 +86,7 @@ def pokreni_fis(
         najjaci_skup = max(clanstva, key=clanstva.get)
         kategorija_rezultata = KATEGORIJA_PO_SKUPU[najjaci_skup]
 
-    # Najjaca aktivna pravila, za prikaz "zasto" u interfejsu i odbranu.
+    # Sva aktivna pravila, za prikaz "zasto" u interfejsu i odbranu.
     aktivna_pravila = [
         {
             "pravilo": naziv,
@@ -103,6 +103,6 @@ def pokreni_fis(
     return {
         "spam_score": spam_score,
         "kategorija": kategorija_rezultata,
-        "aktivna_pravila": aktivna_pravila[:6],
+        "aktivna_pravila": aktivna_pravila,
         "ulazi": ulazi_objasnjenje,
     }

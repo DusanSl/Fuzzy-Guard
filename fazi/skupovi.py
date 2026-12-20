@@ -47,7 +47,7 @@ ULAZNI_SKUPOVI_DEFINICIJE = {
             "tip": "trapmf", "params": (0, 0, 1, 3),
             "kategorija": "LEGITIMAN", "naziv": "zanemarljive",
         },
-        # Temе prebačeno sa 4 na 3: sa simetričnim [1, 4, 7] tri i pet
+        # Teme prebačeno sa 4 na 3: sa simetričnim [1, 4, 7] tri i pet
         # ključnih reči daju istu pripadnost 0.667, pa sistem ne može da ih
         # razlikuje.
         "kljucne_zastupljene": {
@@ -93,7 +93,7 @@ ULAZNI_SKUPOVI_DEFINICIJE = {
             "tip": "trapmf", "params": (0, 0, 1, 12),
             "kategorija": "LEGITIMAN", "naziv": "uobičajen",
         },
-        # Prelazni skup između uobičajenog (12) i agresivnog (45). Temе 16 je
+        # Prelazni skup između uobičajenog (12) i agresivnog (45). Teme 16 je
         # blizu izmerenog proseka spam primera, a levo rame na 7 se preklapa sa
         # ``caps_uobicajen`` da između 12 i 16 ne postoji mrtav pojas.
         "caps_poviseni": {
@@ -120,13 +120,13 @@ ULAZNI_SKUPOVI_DEFINICIJE = {
             "tip": "trapmf", "params": (0, 0, 2, 5),
             "kategorija": "LEGITIMAN", "naziv": "retka",
         },
-        # Prelazni skup: temе 5 je polazna tačka merenja, a 10 spaja sa
+        # Prelazni skup: teme 5 je polazna tačka merenja, a 10 spaja sa
         # ``interpunkcija_umerena`` (koja počinje na 6) bez praznog pojasa.
         "interpunkcija_blago": {
             "tip": "trimf", "params": (2, 5, 10),
             "kategorija": "SUMNJIVO", "naziv": "blaga",
         },
-        # Umerena interpunkcija je prelaz ka agresivnoj. Temе 12 je blizu gornje
+        # Umerena interpunkcija je prelaz ka agresivnoj. Teme 12 je blizu gornje
         # izmerene granice na uzorku (~14%), a desno rame ide do 25 da skup ne
         # padne na nulu pre nego što ``interpunkcija_agresivna`` preuzme na 14.
         "interpunkcija_umerena": {
@@ -151,7 +151,7 @@ ULAZNI_SKUPOVI_DEFINICIJE = {
             "tip": "trapmf", "params": (0, 0, 30, 50),
             "kategorija": "LEGITIMAN", "naziv": "isključuje spam",
         },
-        # Temе je neutralno 50: tu mreza ne kaze nista ni u jednu stranu.
+        # Teme je neutralno 50: tu mreza ne kaze nista ni u jednu stranu.
         "nn_sumnja_na_spam": {
             "tip": "trimf", "params": (30, 50, 70),
             "kategorija": "SUMNJIVO", "naziv": "sumnja na spam",

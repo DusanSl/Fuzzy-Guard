@@ -183,7 +183,7 @@ PREVODI_STRANICE = {
     "en": {
         "jezik": "en",
         "og_locale": "en_US",
-        "naslov": "Fuzzy Guard — interpretable spam scoring",
+        "naslov": "Fuzzy Guard",
         "opis": (
             "Fuzzy Guard scores an email for spam with a Mamdani fuzzy system "
             "and a small neural network. Every result shows the keywords, the "
@@ -194,7 +194,7 @@ PREVODI_STRANICE = {
     "sr": {
         "jezik": "sr",
         "og_locale": "sr_RS",
-        "naslov": "Fuzzy Guard — objašnjiva ocena spama",
+        "naslov": "Fuzzy Guard",
         "opis": (
             "Fuzzy Guard ocenjuje email kao spam pomoću Mamdani fazi sistema "
             "i male neuronske mreže. Svaki rezultat prikazuje ključne reči, "
@@ -433,6 +433,8 @@ def primeri_svi():
     if not _dozvoli_zahtev(request.remote_addr or "nepoznat"):
         return _odgovor_previse_zahteva()
     jezik = request.args.get("jezik", "en")
+    if jezik not in ("en", "sr"):
+        jezik = "en"
     lista = ucitaj_sve_primere(jezik)
     return jsonify({"primeri": lista})
 
@@ -463,8 +465,6 @@ def _podaci_skupova() -> dict:
             for ime, definicije in ULAZNI_SKUPOVI_DEFINICIJE.items()
         },
         "izlazi": izlazi,
-        # Zadržano zbog starijih klijenata/testova.
-        "skupovi": izlazi,
     }
 
 
@@ -599,10 +599,6 @@ def _prikazi_stranicu(jezik: str):
         "sr": url_for("index_sr", _external=True),
     }
     og_slika = url_for("static", filename="og-kartica.png", _external=True)
-    # Stranici ne treba ``skupovi`` (alias za ``izlazi``); endpoint ga zadržava
-    # zbog starijih klijenata, ali u ugrađenom JSON-u bi bio duplikat.
-    skupovi_podaci = _podaci_skupova()
-    skupovi_podaci.pop("skupovi", None)
     strukturirani_podaci = {
         "@context": "https://schema.org",
         "@type": "WebApplication",
@@ -625,7 +621,7 @@ def _prikazi_stranicu(jezik: str):
         alternative=alternative,
         og_slika=og_slika,
         strukturirani_podaci=strukturirani_podaci,
-        skupovi_podaci=skupovi_podaci,
+        skupovi_podaci=_podaci_skupova(),
         demo_podaci=_demo_primeri(jezik),
         naslovi_jezika={
             "en": PREVODI_STRANICE["en"]["naslov"],
